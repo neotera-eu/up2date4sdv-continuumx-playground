@@ -1,6 +1,6 @@
 # VirtualBox Multi-ECU deployment and end-to-end validation
 
-**Scope:** Validate the public ContinuumX Playground VM distribution imported in Steps 1–3. This is an end-user/maintainer validation checklist, not a build or source-code guide. No access to the private mapper source repository is required. Do not change the separately maintained `docker/` directory or `doc/docker-playground-howto.md`.
+**Scope:** Validate the public ContinuumX Playground AMD64 runtime pinned by the `bin/` submodule. This is an end-user/maintainer validation checklist, not a build or source-code guide. No access to the private mapper source repository is required. Do not change the separately maintained `docker/` directory or `doc/docker-playground-howto.md`.
 
 **Reference environment:** Fedora host; `u2deb-cloud` (`192.168.56.10`, Kubernetes API/CloudCore); `u2deb-edge` (`192.168.56.11`, EdgeCore). Run commands in the stated environment. All Kubernetes sample resources use namespace `default` and target edge node `u2deb-edge`.
 
@@ -20,7 +20,8 @@
 
 ```bash
 cd /path/to/continuumx-playground
-./scripts/prepare-playground-release.sh --verify
+git submodule update --init --recursive
+./scripts/prepare-playground-release.sh --verify --arch amd64
 git status --short
 ```
 
@@ -34,7 +35,7 @@ kubectl get nodes -o wide
 
 **Pass:** both `u2deb-cloud` and `u2deb-edge` show `Ready`.
 
-**A3. Install if this is a fresh VM:** Follow the existing [Deploy both automotive ECUs](../README.md#deploy-both-automotive-ecus) section **in order**. It gives public-repository-only commands to transfer `bin/`, `config/`, and `deploy/`, install the separate ECU services and the shared mapper, copy the four Device manifests, and apply models before Devices. If a Device or service already exists, back it up and inspect it rather than reapplying the default desired values. Retire any *old* mapper service before starting the shared mapper; never run two mappers registering `virtual-ethernet` simultaneously.
+**A3. Install if this is a fresh VM:** Follow the existing [Deploy both automotive ECUs](../README.md#deploy-both-automotive-ecus) section **in order**. It gives public-repository-only commands to transfer the selected architecture from `bin/`, plus `config/` and `deploy/`, install the separate ECU services and the shared mapper, copy the four Device manifests, and apply models before Devices. If a Device or service already exists, back it up and inspect it rather than reapplying the default desired values. Retire any *old* mapper service before starting the shared mapper; never run two mappers registering `virtual-ethernet` simultaneously.
 
 **A4. Edge VM:**
 

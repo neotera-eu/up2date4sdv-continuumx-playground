@@ -36,7 +36,7 @@ ARTIFACTS = [
     "RELEASE-METADATA.txt",
 ]
 
-METADATA = """release=v1.0.0
+METADATA = """release=v1.1.0
 format=continuumx-playground-runtime-v1
 created_utc=2026-11-18T00:00:00Z
 source_git_commit={commit}
@@ -97,6 +97,8 @@ class MultiECUReleaseVerifierTests(unittest.TestCase):
             elif path.startswith("deploy/libexec/"):
                 dest.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
                 dest.chmod(0o755)
+            elif path.startswith("manifests/"):
+                shutil.copy2(REPO / path, dest)
             else:
                 dest.write_text(f"test artifact: {path}\n", encoding="utf-8")
         # A nonrelease legacy artifact must be ignored; the Docker folder is separately owned.
@@ -197,6 +199,125 @@ class MultiECUReleaseVerifierTests(unittest.TestCase):
         result = self.verify()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Not a Linux/AMD64 ELF", result.stderr)
+
+    def arm_fixture(self):
+        """Synthetic ARM64 ELF header fixtures; emulator is deliberately mocked.
+
+        The hosted pipeline verifies actual ARM64 firmware under real QEMU.
+        """
+        arm_paths = {}
+        for path in ARTIFACTS:
+            original = path.replace("linux-amd64", "linux-arm64")
+            target = original
+            if path == "RELEASE-METADATA.txt":
+                target = "RELEASE-METADATA.arm64.txt"
+            elif path.startswith("manifests/samples/devices/"):
+                target = path.replace("devices/", "devices/linux-arm64/")
+            arm_paths[original] = target
+            dest = self.root / target
+            if target == path:
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if path.startswith("bin/"):
+                shutil.copy2(self.root / path, dest)
+                data = bytearray(dest.read_bytes())
+                data[18:20] = (183).to_bytes(2, "little")  # ELF EM_AARCH64
+                dest.write_bytes(data)
+            elif path == "RELEASE-METADATA.txt":
+                dest.write_text(METADATA.replace("binary_target=linux/amd64", "binary_target=linux/arm64"))
+            else:
+                shutil.copy2(REPO / target, dest)
+        self.arm_paths = arm_paths
+        self.write_arm_checksums()
+        emulator_dir = self.root / "test-tools"
+        emulator_dir.mkdir()
+        emulator = emulator_dir / "qemu-aarch64-static"
+        emulator.write_text('#!/bin/sh\ncase "$1" in *sim-1.0.0) echo sim-1.0.0;; *sim-1.1.0) echo sim-1.1.0;; *) exit 1;; esac\n')
+        emulator.chmod(0o755)
+        self.arm_env = dict(os.environ, PATH=str(emulator_dir) + os.pathsep + os.environ.get("PATH", ""))
+
+    def write_arm_checksums(self, *, checkout_paths=False):
+        (self.root / "SHA256SUMS.arm64").write_text("".join(
+            f"{hashlib.sha256((self.root / target).read_bytes()).hexdigest()}  "
+            f"./{target if checkout_paths else original}\n"
+            for original, target in sorted(self.arm_paths.items())
+        ))
+
+    def verify_arm(self):
+        return subprocess.run(["bash", str(self.root / "scripts" / SCRIPT.name), "--verify", "--arch", "arm64"], cwd=self.root, env=self.arm_env, text=True, capture_output=True)
+
+    def test_arm64_checksums_resolve_separate_instance_and_metadata_paths(self):
+        self.arm_fixture()
+        result = self.verify_arm()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("16 artifacts, 5 Linux/ARM64", result.stdout)
+        self.assertEqual(self.verify().returncode, 0)
+
+    def test_arm64_modified_instance_is_rejected(self):
+        self.arm_fixture()
+        (self.root / "manifests/samples/devices/linux-arm64/thermal-device-instance.yaml").write_text("wrong node\n")
+        result = self.verify_arm()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checksum", result.stderr)
+
+    def test_arm64_checksums_accept_checkout_paths(self):
+        self.arm_fixture()
+        self.write_arm_checksums(checkout_paths=True)
+        result = self.verify_arm()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("16 artifacts, 5 Linux/ARM64", result.stdout)
+
+    def test_arm64_archive_and_checkout_paths_for_same_artifact_are_duplicates(self):
+        self.arm_fixture()
+        manifest = self.root / "SHA256SUMS.arm64"
+        entry = next(line for line in manifest.read_text().splitlines()
+                     if line.endswith("./RELEASE-METADATA.txt"))
+        with manifest.open("a") as stream:
+            stream.write(entry.replace("./RELEASE-METADATA.txt", "./RELEASE-METADATA.arm64.txt") + "\n")
+        result = self.verify_arm()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Duplicate checksummed path", result.stderr)
+
+    def test_arm64_wrong_node_rejected_even_with_matching_hash(self):
+        self.arm_fixture()
+        p = self.root / "manifests/samples/devices/linux-arm64/thermal-device-instance.yaml"
+        p.write_text(p.read_text().replace("nodeName: u2deb-edge-mp25-0", "nodeName: u2deb-edge"))
+        self.write_arm_checksums()
+        result = self.verify_arm()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Wrong Device node", result.stderr)
+
+    def test_arm64_model_mismatch_rejected_even_with_matching_hash(self):
+        self.arm_fixture()
+        p = self.root / "manifests/samples/devices/linux-arm64/thermal-device-model.yaml"
+        p.write_text(p.read_text() + "\n# different model\n")
+        self.write_arm_checksums()
+        result = self.verify_arm()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DeviceModel differs", result.stderr)
+
+    def test_arm64_metadata_missing_at_root_fails(self):
+        self.arm_fixture()
+        (self.root / "RELEASE-METADATA.arm64.txt").unlink()
+        result = self.verify_arm()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("RELEASE-METADATA.arm64.txt", result.stderr)
+
+    def test_arm64_wrong_elf_rejected_even_with_matching_hash(self):
+        self.arm_fixture()
+        shutil.copy2(self.root / "bin/mapper/linux-amd64/virtual-ethernet-mapper", self.root / "bin/mapper/linux-arm64/virtual-ethernet-mapper")
+        self.write_arm_checksums()
+        result = self.verify_arm()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Not a Linux/ARM64 ELF", result.stderr)
+
+    def test_arm64_failed_emulation_is_rejected(self):
+        self.arm_fixture()
+        emulator = self.root / "test-tools/qemu-aarch64-static"
+        emulator.write_text("#!/bin/sh\nexit 1\n")
+        result = self.verify_arm()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Failed to run firmware identity check", result.stderr)
 
 
 if __name__ == "__main__":

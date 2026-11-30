@@ -1,0 +1,3 @@
+[submodule "runtime-binaries"]
+	path = bin
+	url = https://github.com/neotera-eu/up2date4sdv-continuumx-mapper-binaries.git

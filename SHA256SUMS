@@ -1,9 +1,9 @@
-18a9801c62ab76d9c8a0d8acb4f9fe14d4fbdf0e189a027e17e330e6ad234fd8  ./RELEASE-METADATA.txt
-703357e924e3289208cfa3db3ba3ad6fb300290b78ef5d4d0df4f74f91e08592  ./bin/ecu/linux-amd64/virtual-thermal-ecu-sim-1.0.0
-306f6fbe806d1900e73fa11334c948676f49d481f2168d173c6cfaf56b8b167c  ./bin/ecu/linux-amd64/virtual-thermal-ecu-sim-1.1.0
-509b171ac6ca3a657949aa595e466b50f59fdeaa4b37a8aae2828be76ca5c094  ./bin/ecu/linux-amd64/virtual-tire-pressure-ecu-sim-1.0.0
-7551d07875e430c8c296c8f42ab59dfcab782ecfe91c8a03c45a830d44f8e803  ./bin/ecu/linux-amd64/virtual-tire-pressure-ecu-sim-1.1.0
-018739876bc5c3c415a4d385af54696c13ea1da445bc0c5b853dcd89a47e6fb4  ./bin/mapper/linux-amd64/virtual-ethernet-mapper
+ad72a5467e72ad190f0c65e4affa34fca0160aed50a711ebe3ea802f2dac33c3  ./RELEASE-METADATA.txt
+315963ac4e97fcd45288260be8d7b09ba1886ca88085013a313d68b0e915f3b8  ./bin/ecu/linux-amd64/virtual-thermal-ecu-sim-1.0.0
+e6872a191860963e00aebe82a67943afa848115de4c6d77376b5f63689ba6fd2  ./bin/ecu/linux-amd64/virtual-thermal-ecu-sim-1.1.0
+0fd4d40d079718b6b102da5fc4f524fb33c419fd6475bada42c832e716495a26  ./bin/ecu/linux-amd64/virtual-tire-pressure-ecu-sim-1.0.0
+dad3380a7682a0e5b64585e66dd98884c0902fec7537e75763103968ab7e67bf  ./bin/ecu/linux-amd64/virtual-tire-pressure-ecu-sim-1.1.0
+14d9be1b4fda0b3d1028e7ddcf15ed503493945d6a3e1cc6b4ee6f07e40d0f7e  ./bin/mapper/linux-amd64/virtual-ethernet-mapper
 dfde62adedeb7f5161faeffd47478f38989bc719d09e95145f3d4ebc26f17108  ./config/virtual-ethernet-mapper.yaml
 f83c5165f92b08b0d2ed6cf309eaf1ff95550912d35b24119569d9955d9c9f09  ./deploy/libexec/activate-virtual-thermal-ecu
 36cc5470b45b2d5e8b672a5848e76358b79e8c8523d0fcb2a4f104e6dc68b8ea  ./deploy/libexec/activate-virtual-tire-ecu
