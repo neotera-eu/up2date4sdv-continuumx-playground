@@ -28,3 +28,7 @@ validate_playground_runtime:
     - python3 -m unittest discover -s tests -v
     - bash scripts/prepare-playground-release.sh --verify --arch amd64
     - bash scripts/prepare-playground-release.sh --verify --arch arm64
+    - |
+      for key in release source_git_commit sdk_api_git_commit sdk_mapper_framework_git_commit; do
+        test "$(grep -E "^$key=" RELEASE-METADATA.txt)" = "$(grep -E "^$key=" RELEASE-METADATA.arm64.txt)" || exit 1
+      done

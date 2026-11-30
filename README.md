@@ -43,7 +43,7 @@ git submodule update --init --recursive
 git submodule status bin
 ```
 
-Do not use `git submodule update --remote`: the parent commit, not the latest runtime branch, selects the tested binaries. A source-only GitHub ZIP does not include submodule contents. See [runtime assets and maintainer hand-off](doc/multi-ecu-runtime-assets.md).
+Do not use `git submodule update --remote`: the parent commit, not the latest runtime branch, selects the tested binaries. A source-only GitHub ZIP does not include submodule contents. See [runtime assets and maintainer hand-off](doc/multi-ecu-runtime-assets.md) and [submodule maintenance](doc/runtime-submodule-maintenance.md). The binary repository is [up2date4sdv-continuumx-mapper-binaries](https://github.com/neotera-eu/up2date4sdv-continuumx-mapper-binaries).
 
 **Reading order:** The early sections explain the architecture. All terminal commands for devices begin after edge setup and installation in [Deploy both automotive ECUs](#deploy-both-automotive-ecus).
 
@@ -221,9 +221,9 @@ You do **not** need an existing ContinuumX installation. First complete [Create 
 | `config/virtual-ethernet-mapper.yaml` | Mapper DMI configuration |
 | `deploy/systemd/*.service` | Three independent services |
 | `deploy/libexec/activate-virtual-{thermal,tire}-ecu` | Two local firmware activation helpers |
-| `manifests/samples/devices/linux-arm64/*-device-instance.yaml` | ARM64-specific Device instances (shared models remain at parent path) |
+| `manifests/samples/devices/linux-arm64/*-device-*.yaml` | ARM64-specific Device instances and byte-identical copies of the shared DeviceModels |
 | `SHA256SUMS` / `RELEASE-METADATA.txt` | Original AMD64 release checksums and provenance |
-| `runtime/linux-arm64/{SHA256SUMS,RELEASE-METADATA.txt}` | Original ARM64 release checksums and provenance |
+| `SHA256SUMS.arm64` / `RELEASE-METADATA.arm64.txt` | Original ARM64 release checksums and provenance (renamed files, unchanged contents) |
 | `manifests/templates/nginx-edge.yaml` | Separate NGINX workload |
 
 ## Virtual Ethernet Mapper
@@ -581,7 +581,8 @@ for ecu in virtual-thermal-ecu virtual-tire-pressure-ecu; do
 done
 
 # Start a new demo with sim-1.0.0. Existing ECU state files are not erased.
-# Stop existing ECU services first if this is an upgrade rather than a fresh install.
+# Fresh installation only. For an existing installation, see the native guide
+# and preserve the active firmware; stop the mapper and both ECUs before replacement.
 sudo install -m 0755 bin/ecu/linux-$ARCH/virtual-thermal-ecu-sim-1.0.0 \
   /opt/continuumx/virtual-thermal-ecu/virtual-thermal-ecu
 sudo install -m 0755 bin/ecu/linux-$ARCH/virtual-tire-pressure-ecu-sim-1.0.0 \
@@ -606,7 +607,7 @@ sudo systemctl enable --now continuumx-virtual-tire-ecu.service
 sudo systemctl enable --now continuumx-virtual-ethernet-mapper.service
 ```
 
-> **Existing installation:** These installation commands assume the new ECU active binaries may be initialized from `sim-1.0.0`. Do not overwrite a running ECU's executable on an existing installation without stopping and backing up that service first. Reapplying the Kubernetes example Device manifests can also reset desired values; preserve existing configuration when upgrading. See [troubleshooting](doc/virtual-ecu-firmware-update-troubleshooting.md).
+> **Existing installation:** These installation commands assume the new ECU active binaries may be initialized from `sim-1.0.0`. Do not overwrite a running mapper or ECU executable. For an existing installation, back up the runtime and desired values, ensure no activation is in progress, and stop the mapper and both ECU services before replacing files. Reapplying the Kubernetes example Device manifests can also reset desired values; preserve existing configuration when upgrading. See [troubleshooting](doc/virtual-ecu-firmware-update-troubleshooting.md).
 
 Check both ECU endpoints and the mapper service:
 
@@ -636,10 +637,12 @@ On **u2deb-cloud**:
 
 ```bash
 cd ~/continuumx-demo
-kubectl apply -f thermal-device-model.yaml
-kubectl apply -f tire-pressure-device-model.yaml
-kubectl apply -f thermal-device-instance.yaml
-kubectl apply -f tire-pressure-device-instance.yaml
+# For a fresh deployment only: create missing resources, never reset existing desired values.
+# If a model already exists (e.g. ARM64 is deployed), reuse it if compatible.
+kubectl create -f thermal-device-model.yaml
+kubectl create -f tire-pressure-device-model.yaml
+kubectl create -f thermal-device-instance.yaml
+kubectl create -f tire-pressure-device-instance.yaml
 kubectl get devicemodel,device -n default
 ```
 
@@ -928,7 +931,7 @@ git submodule update --init --recursive
 ./scripts/prepare-playground-release.sh --verify --arch arm64
 ```
 
-The tests require Python 3, a C compiler (`cc`, typically provided by `gcc`), `file`, `sha256sum`, and a Linux x86-64 host. The unit tests compile small temporary native ELF fixtures and use synthetic ARM64 headers with a mock emulator; they do not run the production virtual ECUs or connect to EdgeCore. Their test class may **skip** on hosts lacking prerequisites, so do not interpret skipped tests as successful verification. The final two commands independently check each **actual distributed release** (install `qemu-user-static-aarch64` on Fedora or `qemu-user-static` on Debian/Ubuntu to execute ARM64 firmware version checks on AMD64): its original 16-entry checksum inventory, ELF architecture, firmware-version identities, executable permissions, and `RELEASE-METADATA.txt`. It is **read-only**; do not regenerate checksums to hide a failed verification.
+The tests require Python 3, a C compiler (`cc`, typically provided by `gcc`), `file`, `sha256sum`, and a Linux x86-64 host. The unit tests compile small temporary native ELF fixtures and use synthetic ARM64 headers with a mock emulator; they do not run the production virtual ECUs or connect to EdgeCore. Their test class may **skip** on hosts lacking prerequisites, so do not interpret skipped tests as successful verification. The final two commands independently check each **actual distributed release** (install `qemu-user-static-aarch64` on Fedora or `qemu-user-static` on Debian/Ubuntu to execute ARM64 firmware version checks on AMD64): its original 16-entry checksum inventory, ELF architecture, firmware-version identities, executable permissions, reference Device identities, and architecture-specific release metadata. The AMD64 inventory is `SHA256SUMS`; ARM64 uses `SHA256SUMS.arm64` and resolves the ARM64 YAML and metadata paths automatically. It is **read-only**; do not regenerate checksums to hide a failed verification.
 
 ### Continuous integration: GitHub and GitLab
 
@@ -939,7 +942,7 @@ The repository provides equivalent checks for both hosting platforms:
 | GitHub Actions | `.github/workflows/validate-playground.yml` | Pull requests targeting `main`, pushes to `main`, and manual runs | **Actions** tab and pull-request checks |
 | GitLab CI/CD | `.gitlab-ci.yml` | Merge requests targeting the GitLab default branch and pushes to that branch | **Build to  Pipelines** and merge-request pipelines |
 
-Each pipeline uses Linux AMD64, installs the test prerequisites, rejects the wrong runner architecture, executes the Python unit tests, and initializes the public submodule and verifies both architectures, with ARM64 firmware execution through QEMU. No credentials or repository secrets are required for these checks. Both hosts execute CI independently; successful CI on one platform does not imply that the other has run.
+Each pipeline uses Linux AMD64, installs the test prerequisites, rejects the wrong runner architecture, executes the Python unit tests, and initializes the public submodule and verifies both architectures, with ARM64 firmware execution through QEMU. The pipelines also compare the release and source/SDK revision fields across both metadata files. No credentials or repository secrets are required for these checks. Both hosts execute CI independently; successful CI on one platform does not imply that the other has run.
 
 GitHub Actions must be enabled for the repository. On GitLab, an available runner capable of executing the `ubuntu:24.04` container image is required; check that CI/CD pipelines are enabled on your GitLab server. To **block merges** when checks fail, configure a required status check in GitHub branch protection/rulesets and require successful pipelines in GitLab's merge settings. Merely defining the workflow files reports failures but does not automatically enforce those merge policies.
 

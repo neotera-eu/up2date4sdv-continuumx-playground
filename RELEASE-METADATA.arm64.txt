@@ -1,0 +1,21 @@
+release=v1.1.0
+format=continuumx-playground-runtime-v1
+created_utc=2026-11-29T22:54:09Z
+binary_target=linux/arm64
+source_git_commit=209bfdc0c95bfd9c499e29f23b7784bccdf9f6a7
+source_worktree=clean
+sdk_api_git_commit=54629ab601b7cddbb5f8e5410f004a54421c1a6f
+sdk_api_worktree=clean
+sdk_mapper_framework_git_commit=fba56c966ade9565542d0f8a31c8365738a5b652
+sdk_mapper_framework_worktree=clean
+go_toolchain=go1.26.0
+mapper_protocol=virtual-ethernet
+firmware_versions=sim-1.0.0,sim-1.1.0
+candidate_type=local-demo-binaries
+source_disclosure=no-source-or-sdk-in-runtime-archive
+provenance_note=source-and-SDK-commits-recorded-at-build-time
+artifact=bin/mapper/linux-arm64/virtual-ethernet-mapper sha256=b450231a4646eb7bd5ad32623c4613fd2fcb086be39103aa767c7e8f7aa0cf03 go_toolchain=go1.26.0 firmware_verification=static
+artifact=bin/ecu/linux-arm64/virtual-thermal-ecu-sim-1.0.0 sha256=ad15181f6f160fc24fbee954394b5c70643bcca53daa12012f6468fd101e1dc7 go_toolchain=go1.26.0 firmware_verification=qemu
+artifact=bin/ecu/linux-arm64/virtual-thermal-ecu-sim-1.1.0 sha256=c8e71705a8fb288ef27ef87afb1f5ee190b0da67a13a883bf9c7216a4caac395 go_toolchain=go1.26.0 firmware_verification=qemu
+artifact=bin/ecu/linux-arm64/virtual-tire-pressure-ecu-sim-1.0.0 sha256=ffe002ab7a8dc6ea6fd5e253b4e0e8199a856f8621b5ec7452a172b67a430beb go_toolchain=go1.26.0 firmware_verification=qemu
+artifact=bin/ecu/linux-arm64/virtual-tire-pressure-ecu-sim-1.1.0 sha256=1f87eea634a3c997674d747ceb468354d2f27ccd1e58eefda67ca6f97eb61912 go_toolchain=go1.26.0 firmware_verification=qemu

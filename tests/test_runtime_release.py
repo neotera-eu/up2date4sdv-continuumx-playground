@@ -36,7 +36,7 @@ ARTIFACTS = [
     "RELEASE-METADATA.txt",
 ]
 
-METADATA = """release=v1.0.0
+METADATA = """release=v1.1.0
 format=continuumx-playground-runtime-v1
 created_utc=2026-11-18T00:00:00Z
 source_git_commit={commit}
@@ -97,6 +97,8 @@ class MultiECUReleaseVerifierTests(unittest.TestCase):
             elif path.startswith("deploy/libexec/"):
                 dest.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
                 dest.chmod(0o755)
+            elif path.startswith("manifests/"):
+                shutil.copy2(REPO / path, dest)
             else:
                 dest.write_text(f"test artifact: {path}\n", encoding="utf-8")
         # A nonrelease legacy artifact must be ignored; the Docker folder is separately owned.
@@ -208,8 +210,8 @@ class MultiECUReleaseVerifierTests(unittest.TestCase):
             original = path.replace("linux-amd64", "linux-arm64")
             target = original
             if path == "RELEASE-METADATA.txt":
-                target = "runtime/linux-arm64/RELEASE-METADATA.txt"
-            elif path.endswith("-device-instance.yaml"):
+                target = "RELEASE-METADATA.arm64.txt"
+            elif path.startswith("manifests/samples/devices/"):
                 target = path.replace("devices/", "devices/linux-arm64/")
             arm_paths[original] = target
             dest = self.root / target
@@ -224,7 +226,7 @@ class MultiECUReleaseVerifierTests(unittest.TestCase):
             elif path == "RELEASE-METADATA.txt":
                 dest.write_text(METADATA.replace("binary_target=linux/amd64", "binary_target=linux/arm64"))
             else:
-                dest.write_text("ARM64-specific fixture\n")
+                shutil.copy2(REPO / target, dest)
         self.arm_paths = arm_paths
         self.write_arm_checksums()
         emulator_dir = self.root / "test-tools"
@@ -235,7 +237,7 @@ class MultiECUReleaseVerifierTests(unittest.TestCase):
         self.arm_env = dict(os.environ, PATH=str(emulator_dir) + os.pathsep + os.environ.get("PATH", ""))
 
     def write_arm_checksums(self):
-        (self.root / "runtime/linux-arm64/SHA256SUMS").write_text("".join(
+        (self.root / "SHA256SUMS.arm64").write_text("".join(
             f"{hashlib.sha256((self.root / target).read_bytes()).hexdigest()}  ./{original}\n"
             for original, target in sorted(self.arm_paths.items())
         ))
@@ -256,6 +258,31 @@ class MultiECUReleaseVerifierTests(unittest.TestCase):
         result = self.verify_arm()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("checksum", result.stderr)
+
+    def test_arm64_wrong_node_rejected_even_with_matching_hash(self):
+        self.arm_fixture()
+        p = self.root / "manifests/samples/devices/linux-arm64/thermal-device-instance.yaml"
+        p.write_text(p.read_text().replace("nodeName: u2deb-edge-mp25-0", "nodeName: u2deb-edge"))
+        self.write_arm_checksums()
+        result = self.verify_arm()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Wrong Device node", result.stderr)
+
+    def test_arm64_model_mismatch_rejected_even_with_matching_hash(self):
+        self.arm_fixture()
+        p = self.root / "manifests/samples/devices/linux-arm64/thermal-device-model.yaml"
+        p.write_text(p.read_text() + "\n# different model\n")
+        self.write_arm_checksums()
+        result = self.verify_arm()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DeviceModel differs", result.stderr)
+
+    def test_arm64_metadata_missing_at_root_fails(self):
+        self.arm_fixture()
+        (self.root / "RELEASE-METADATA.arm64.txt").unlink()
+        result = self.verify_arm()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("RELEASE-METADATA.arm64.txt", result.stderr)
 
     def test_arm64_wrong_elf_rejected_even_with_matching_hash(self):
         self.arm_fixture()

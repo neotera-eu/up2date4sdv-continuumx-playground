@@ -1,0 +1,16 @@
+9c174470afc96dd622c064c95f2411c49c36b830d177ef5a5f4cd3bcb8b6dc25  ./RELEASE-METADATA.arm64.txt
+ad15181f6f160fc24fbee954394b5c70643bcca53daa12012f6468fd101e1dc7  ./bin/ecu/linux-arm64/virtual-thermal-ecu-sim-1.0.0
+c8e71705a8fb288ef27ef87afb1f5ee190b0da67a13a883bf9c7216a4caac395  ./bin/ecu/linux-arm64/virtual-thermal-ecu-sim-1.1.0
+ffe002ab7a8dc6ea6fd5e253b4e0e8199a856f8621b5ec7452a172b67a430beb  ./bin/ecu/linux-arm64/virtual-tire-pressure-ecu-sim-1.0.0
+1f87eea634a3c997674d747ceb468354d2f27ccd1e58eefda67ca6f97eb61912  ./bin/ecu/linux-arm64/virtual-tire-pressure-ecu-sim-1.1.0
+b450231a4646eb7bd5ad32623c4613fd2fcb086be39103aa767c7e8f7aa0cf03  ./bin/mapper/linux-arm64/virtual-ethernet-mapper
+dfde62adedeb7f5161faeffd47478f38989bc719d09e95145f3d4ebc26f17108  ./config/virtual-ethernet-mapper.yaml
+f83c5165f92b08b0d2ed6cf309eaf1ff95550912d35b24119569d9955d9c9f09  ./deploy/libexec/activate-virtual-thermal-ecu
+36cc5470b45b2d5e8b672a5848e76358b79e8c8523d0fcb2a4f104e6dc68b8ea  ./deploy/libexec/activate-virtual-tire-ecu
+4701bfb9bfd315c437a348ce7380876c8c181982ed5aa3ed5a855b12f1de83f1  ./deploy/systemd/continuumx-virtual-ethernet-mapper.service
+6bd19914c664e89ef7e32bc162cc1de8168101f42e561639ab2f9c25a64b8970  ./deploy/systemd/continuumx-virtual-thermal-ecu.service
+8b346e856aa854c2cfa07acaa8065a53abc4351d0773c770918de14d290e1932  ./deploy/systemd/continuumx-virtual-tire-ecu.service
+8234d0a85d1b4cb2bfcf7d8c9b7bbb88bc9939b04067a8e08cffef7933097b84  ./manifests/samples/devices/linux-arm64/thermal-device-instance.yaml
+390699c48eff3e72a163c620fbc6b32d852ff13e9c42db62d6c2466197cec844  ./manifests/samples/devices/linux-arm64/thermal-device-model.yaml
+2b654f4d9d0b7392a22e9c0e275800192cb498dcef7a185a730455cf7c973bcf  ./manifests/samples/devices/linux-arm64/tire-pressure-device-instance.yaml
+003c38084ff1f406fe5575519cb6bfb160168b1375691372aa75fbc59e89cbb1  ./manifests/samples/devices/linux-arm64/tire-pressure-device-model.yaml
