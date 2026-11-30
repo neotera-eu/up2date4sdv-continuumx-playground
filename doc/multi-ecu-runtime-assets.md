@@ -1,67 +1,55 @@
-# Multi-ECU runtime release assets (VirtualBox/VM deployment)
+# Multi-ECU runtime assets — Git submodule
 
-This document defines the **public runtime distribution** consumed by the [ContinuumX Playground](../README.md). It describes the files that must be available to a Playground user. It is **not** a build guide and requires no access to developer source, Go modules, SDKs, or private repositories.
+The public Playground uses one binary-only Git repository mounted at `bin/`. The parent repository pins the exact runtime commit; a human-readable tag such as `v1.1.0` is convenient for selecting that commit. No private source, SDK, Go toolchain, download manager, or Git LFS is needed by Playground users.
 
-## Distribution layout
-
-The Playground VM demo uses an independently supplied, versioned Linux/AMD64 runtime archive. Once its contents are installed into the Playground checkout, the relevant paths are:
+## Layout
 
 ```text
 continuumx-playground/
-├── bin/
-│   ├── mapper/linux-amd64/virtual-ethernet-mapper
-│   └── ecu/linux-amd64/
-│       ├── virtual-thermal-ecu-sim-1.0.0
-│       ├── virtual-thermal-ecu-sim-1.1.0
-│       ├── virtual-tire-pressure-ecu-sim-1.0.0
-│       └── virtual-tire-pressure-ecu-sim-1.1.0
-├── config/virtual-ethernet-mapper.yaml
-├── deploy/
-│   ├── systemd/
-│   │   ├── continuumx-virtual-ethernet-mapper.service
-│   │   ├── continuumx-virtual-thermal-ecu.service
-│   │   └── continuumx-virtual-tire-ecu.service
-│   └── libexec/
-│       ├── activate-virtual-thermal-ecu
-│       └── activate-virtual-tire-ecu
+├── .gitmodules                         # created by git submodule add
+├── bin/                                # one Git submodule
+│   ├── mapper/
+│   │   ├── linux-amd64/virtual-ethernet-mapper
+│   │   └── linux-arm64/virtual-ethernet-mapper
+│   └── ecu/
+│       ├── linux-amd64/                  # four firmware candidates
+│       └── linux-arm64/                  # same four candidate names
+├── config/                             # shared mapper configuration
+├── deploy/                             # shared native service units/helpers
 ├── manifests/samples/devices/
 │   ├── thermal-device-model.yaml
-│   ├── thermal-device-instance.yaml
 │   ├── tire-pressure-device-model.yaml
-│   └── tire-pressure-device-instance.yaml
-├── RELEASE-METADATA.txt
-└── SHA256SUMS
+│   ├── thermal-device-instance.yaml      # AMD64
+│   ├── tire-pressure-device-instance.yaml
+│   └── linux-arm64/                     # ARM64 instance YAMLs only
+├── SHA256SUMS                          # original AMD64 release inventory
+├── RELEASE-METADATA.txt                 # original AMD64 release provenance
+└── runtime/linux-arm64/
+    ├── SHA256SUMS                      # original ARM64 release inventory
+    └── RELEASE-METADATA.txt
 ```
 
-These files are **runtime artifacts**; the public repository does not contain the mapper's source or the upstream SDK checkouts. The user should obtain them through the project's authorized **public release/distribution channel**. No public download URL is defined here until an artifact has actually been published.
+The binary repository root contains `mapper/` and `ecu/`, **not another `bin/`**. There are ten executable files: one mapper and two firmware candidates for each of the two ECU types, per architecture. The original AMD64 paths remain intact for Docker's mapper and firmware-catalog build inputs. Configuration, activation helpers, manifests and metadata stay in the Playground parent repository. Runtime versions (`v1.1.0`) are independent of simulated firmware identities (`sim-1.0.0`, `sim-1.1.0`).
 
-## Maintainer hand-off and verification
-
-A release maintainer receives a versioned `continuumx-playground-release-vX.Y.Z.tar.gz` archive through the authorized internal release process. Its top-level directory is `continuumx-playground-release-vX.Y.Z/` and the contained paths match the tree above. To review it before incorporating into the public repository:
+## Obtain and verify
 
 ```bash
-# Replace the example filename with the actual release artifact.
-tar -tzf continuumx-playground-release-v1.0.0.tar.gz
-mkdir -p /tmp/cx-public-runtime
-# Extract the versioned top-level directory into this separate staging location.
-tar -xzf continuumx-playground-release-v1.0.0.tar.gz \
-  -C /tmp/cx-public-runtime
-cd /tmp/cx-public-runtime/continuumx-playground-release-v1.0.0
-sha256sum -c SHA256SUMS
-cat RELEASE-METADATA.txt
+git clone --recurse-submodules https://github.com/neotera-eu/continuumx-playground.git
+cd continuumx-playground
+# For later updates to an existing checkout, pull the parent first:
+git submodule sync --recursive
+git submodule update --init --recursive
+git submodule status bin
+./scripts/prepare-playground-release.sh --verify --arch amd64
+./scripts/prepare-playground-release.sh --verify --arch arm64
 ```
 
-After reviewing the archive contents and redistribution/licensing requirements, copy **only** its runtime directories (`bin/`, `config/`, `deploy/`, `manifests/samples/devices/`) and its `SHA256SUMS` / `RELEASE-METADATA.txt` into the public Playground checkout, using paths relative to the root. No files under `docker/` or `doc/docker-playground-howto.md` belong to this hand-off. Never publish a developer stage, Git history, SDK clones, or source-tree archive as a substitute for this runtime release.
+On an AMD64 workstation the ARM64 verifier requires QEMU user-mode (`qemu-user-static-aarch64` on Fedora; `qemu-user-static` on Debian/Ubuntu). On an ARM64 host, the ARM64 verifier runs natively. The existing default `--verify` means AMD64. The verifier maps the ARM64 release's original instance and metadata paths into the parent tree, keeping both original inventories and hashes unchanged. It checks all 16 artifacts for each architecture, not merely the binaries. AMD64 can additionally be verified with `sha256sum -c SHA256SUMS`. Do not run that command directly against the ARM64 inventory from the parent root because its instance and metadata paths are deliberately relocated.
 
-> The runtime release's checksums are computed for its contents. After incorporation, verify them from the root of the Playground checkout with `sha256sum -c SHA256SUMS`. If other tracked runtime files were altered during integration, resolve that discrepancy rather than regenerating hashes without checking provenance.
+Do not use `git submodule update --remote` for normal deployment. The parent records a gitlink (mode `160000`) pointing to a specific binary repository commit. A tag is for humans; the gitlink is the actual lock. A detached HEAD in `bin/` is normal. If you have local changes in the submodule, preserve them before changing the pin. A source ZIP does not contain submodule files. A shallow clone (`git clone --depth 1 --recurse-submodules --shallow-submodules ...`) reduces history transfer when the server supports fetching the pinned commit. A recursive clone still downloads the current binary set, including both architectures; submodules isolate bulk rather than compress it away.
 
-## Compatibility and safety
+## Maintainer hand-off
 
-- The reference VMs use Debian 13, ContinuumX/EdgeCore based on KubeEdge v1.23 and Linux AMD64.
-- Both DeviceModels and Devices are in namespace `default` and target node `u2deb-edge` in the sample manifests. Adapt the node name for a different cluster.
-- Use **one** `continuumx-virtual-ethernet-mapper.service` for both ECUs. Its logical DMI protocol remains `virtual-ethernet`.
-- The thermal and tire ECUs use separate `systemd` units, Unix sockets, state files, activation helpers, and candidate binaries. Never apply a helper or firmware candidate to the wrong ECU.
-- The versioned binaries are **simulated local replacement artifacts**. They are not secured OTA images and do not implement automotive boot authentication or firmware signature verification.
-- Public redistribution requires an appropriate license/notice and compliance review. `SHA256SUMS` checks integrity against the supplied manifest, not authenticity.
+Use the approved, locally generated AMD64 and ARM64 archives for the same runtime version and build provenance. Verify both original inventories from their extracted release roots before copying. The common config, the three native systemd units, two activation helpers and two DeviceModels must agree between archives. Keep the two architecture-specific instances separate. Copy only `bin/mapper/` and `bin/ecu/` into the binary repository, preserving executable bits. Copy the original release metadata/checksums and ARM64 instance YAMLs into the parent paths above. Do not copy developer stages, source trees, SDKs or private Git history. Check license and redistribution obligations. See the [submodule maintenance procedure](runtime-submodule-maintenance.md) for precise commands, including first migration and later updates.
 
-The VM installation and exercises are in the [main README](../README.md). The separately maintained Docker/Podman environment is outside the scope of this runtime hand-off.
+The previous `v1.0.0` runtime metadata is superseded by the original approved `v1.1.0` metadata during migration, not by regenerating checksums. Keep the previous runtime archived privately for rollback. Docker paths remain compatible, but a new binary version is a changed build input: coordinate a clean Docker build and functional regression with its maintainer. Do not edit `docker/` or its guides as part of this migration.

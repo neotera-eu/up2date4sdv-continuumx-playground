@@ -2,16 +2,16 @@
 
 **Run cloud-to-edge workloads and independently manage two simulated automotive ECUs with ContinuumX.**
 
-[ContinuumX](https://github.com/neotera-eu/continuumx) is Neotera's KubeEdge-based orchestration and device-management platform. This playground provides a two-node testbed with a **single DMI mapper** connected to two independent virtual ECU executables:
+[ContinuumX](https://github.com/neotera-eu/continuumx) is Neotera's KubeEdge-based orchestration and device-management platform. This playground supports a cloud node and one or both Linux edge targets (AMD64 VirtualBox and ARM64 STM32MP257). Each edge node runs a **single DMI mapper** connected to two independent virtual ECU executables:
 
 - **Thermal-management ECU:** observe temperatures and control cooling setpoints.
 - **Tire-pressure ECU:** monitor four tires and simulate a controlled pressure leak and warning.
 - **Independent firmware updates:** request `sim-1.1.0` for either ECU through that Device's `firmwareVersion.desired`, without restarting the mapper or the other ECU.
 - **NGINX edge workload:** deploy an independent container to the edge node.
 
-The VM release provides **precompiled Linux AMD64 executables**. No source code, Go toolchain, SDK checkout, or access to a private development repository is required for Playground users.
+The public `bin/` Git submodule provides **precompiled Linux AMD64 and ARM64 executables**. The parent Playground pins an exact binary commit (initial multi-architecture version `v1.1.0`). No source code, Go toolchain, SDK checkout, or access to a private development repository is required for Playground users.
 
-> **Simulation boundary:** `virtual-ethernet` is a logical Device protocol, not a physical Ethernet connection. The VM firmware exercise uses allowlisted *local* executables. It does not flash hardware, provide signed automotive OTA, or implement safety-rated control. The separately maintained Podman/Compose lab is documented in [its own guide](doc/docker-playground-howto.md); the instructions below cover the **VirtualBox/VM path only** and do not change that lab.
+> **Simulation boundary:** `virtual-ethernet` is a logical Device protocol, not a physical Ethernet connection. The VM firmware exercise uses allowlisted *local* executables. It does not flash hardware, provide signed automotive OTA, or implement safety-rated control. The separately maintained Podman/Compose lab is documented in [its own guide](doc/docker-playground-howto.md); the native instructions below cover the **VirtualBox and ARM64 Linux paths** and do not change that lab. Both native and Docker paths require the `bin/` submodule to be initialized.
 
 ## Contents
 
@@ -28,7 +28,24 @@ The VM release provides **precompiled Linux AMD64 executables**. No source code,
 11. [Development and validation](#development-and-validation)
 12. [Scope](#scope)
 
-**Reading order:** The early sections explain the architecture. All terminal commands for devices begin after VM setup and installation in [Deploy both automotive ECUs](#deploy-both-automotive-ecus).
+**Obtain the Playground** (including its pinned binaries):
+
+```bash
+git clone --recurse-submodules https://github.com/neotera-eu/continuumx-playground.git
+cd continuumx-playground
+```
+
+For an existing checkout, after pulling the Playground changes:
+
+```bash
+git submodule sync --recursive
+git submodule update --init --recursive
+git submodule status bin
+```
+
+Do not use `git submodule update --remote`: the parent commit, not the latest runtime branch, selects the tested binaries. A source-only GitHub ZIP does not include submodule contents. See [runtime assets and maintainer hand-off](doc/multi-ecu-runtime-assets.md).
+
+**Reading order:** The early sections explain the architecture. All terminal commands for devices begin after edge setup and installation in [Deploy both automotive ECUs](#deploy-both-automotive-ecus).
 
 ---
 
@@ -44,7 +61,7 @@ The VM release provides **precompiled Linux AMD64 executables**. No source code,
 | Concurrent reporting | Observe independently updated `DeviceStatus` for both ECUs through batched DMI reporting. |
 | Independent firmware activation | Update either ECU's local executable and keep the other ECU and mapper processes running. |
 
-**Reference environment:** VirtualBox, Debian 13, Kubernetes v1.32, ContinuumX / KubeEdge v1.23.
+**Reference environment:** VirtualBox AMD64 and STM32MP257F-DK2 ARM64, Debian 13, Kubernetes v1.32, ContinuumX / KubeEdge v1.23.
 
 ## Reference topology
 
@@ -76,9 +93,35 @@ flowchart LR
 
 The two addresses shown are the reference configuration of the supplied VDI images. If you build your own VMs, adjust the addresses and device node name in the manifests as appropriate.
 
+### Heterogeneous reference topology
+
+```mermaid
+flowchart TB
+    Cloud["u2deb-cloud.local<br/>Kubernetes / CloudCore"]
+    subgraph AMD["AMD64 · VirtualBox"]
+        E1["u2deb-edge · EdgeCore"] <--> M1["Virtual Ethernet Mapper"]
+        M1 <--> T1["Thermal ECU"]
+        M1 <--> P1["Tire-pressure ECU"]
+    end
+    subgraph ARM["ARM64 · STM32MP257F-DK2"]
+        E2["u2deb-edge-mp25-0 · EdgeCore"] <--> M2["Virtual Ethernet Mapper"]
+        M2 <--> T2["Thermal ECU"]
+        M2 <--> P2["Tire-pressure ECU"]
+    end
+    Cloud <-->|"Host-only network"| E1
+    Cloud <-->|"Reachable LAN endpoint"| E2
+```
+
+| Target | Architecture | Kubernetes node | Thermal / tire Device suffix |
+|---|---|---|---|
+| VirtualBox edge VM | `amd64` | `u2deb-edge` | `001` |
+| Physical STM32MP257 edge | `arm64` | `u2deb-edge-mp25-0` | `arm64-001` |
+
+Both targets can coexist with two shared DeviceModels and four uniquely named Devices. The ARM64 board reaches the cloud through the LAN endpoint (see `u2deb-cloud.lan` in the board guide), not necessarily the VirtualBox host-only IP. Each edge has its own mapper, local sockets and persistent state. The remaining detailed DMI diagrams show one edge target; they apply independently on each architecture.
+
 ## Architecture and prerequisites
 
-The **cloud VM** (`u2deb-cloud`) runs Kubernetes and CloudCore. The **edge VM** (`u2deb-edge`) runs EdgeCore, a single Virtual Ethernet Mapper, and **two separate ECU processes**. Device protocol `virtual-ethernet` selects the mapper; each Device's `configData.deviceType` identifies the correct ECU client (`thermal` or `tire-pressure`). Adding a further type requires its own ECU driver/profile and DeviceModel, not another shared mapper process.
+The **cloud VM** (`u2deb-cloud`) runs Kubernetes and CloudCore. Each edge host (`u2deb-edge` or `u2deb-edge-mp25-0`) runs EdgeCore, a single Virtual Ethernet Mapper, and **two separate ECU processes**. Device protocol `virtual-ethernet` selects the mapper; each Device's `configData.deviceType` identifies the correct ECU client (`thermal` or `tire-pressure`). Adding a further type requires its own ECU driver/profile and DeviceModel, not another shared mapper process.
 
 ### Multi-ECU mapper architecture
 
@@ -159,10 +202,10 @@ The dashed firmware paths describe **local activation of staged binaries**, not 
 
 You do **not** need an existing ContinuumX installation. First complete [Create the testbed](#create-the-testbed), then [Deploy both automotive ECUs](#deploy-both-automotive-ecus).
 
-- Two Debian 13 VMs and the supplied VDI disks or equivalent installation.
-- Both Kubernetes nodes `Ready`; `kubectl` and `jq` on the cloud VM.
-- SSH from the host to both VMs; `curl` and `jq` on the edge VM (install with `sudo apt-get install curl jq` if needed).
-- A complete binary/runtime distribution containing the Linux AMD64 mapper, two firmware candidates for each ECU, service units, helpers, configuration, and manifests; see [runtime release assets](doc/multi-ecu-runtime-assets.md).
+- A Debian 13 cloud VM and one or both edge targets: an AMD64 VM (supplied VDI or equivalent installation) and an ARM64 Linux board.
+- Cloud and selected edge nodes `Ready`; `kubectl` and `jq` on the cloud VM.
+- SSH from the host to the selected targets; `curl` and `jq` on each edge (install with `sudo apt-get install curl jq` if needed).
+- An initialized `bin/` submodule containing the selected Linux mapper and two firmware candidates for each ECU, plus the parent checkout’s service units, helpers, configuration, and manifests; see [runtime release assets](doc/multi-ecu-runtime-assets.md).
 
 ### Included release artifacts
 
@@ -172,13 +215,15 @@ You do **not** need an existing ContinuumX installation. First complete [Create 
 | `manifests/samples/devices/thermal-device-instance.yaml` | Thermal Device (`automotive-thermal-ecu-fw-001`) |
 | `manifests/samples/devices/tire-pressure-device-model.yaml` | Tire DeviceModel (`automotive-tire-pressure-ecu-fw-demo`) |
 | `manifests/samples/devices/tire-pressure-device-instance.yaml` | Tire Device (`automotive-tire-pressure-ecu-fw-001`) |
-| `bin/mapper/linux-amd64/virtual-ethernet-mapper` | Precompiled shared mapper |
-| `bin/ecu/linux-amd64/virtual-thermal-ecu-sim-{1.0.0,1.1.0}` | Two thermal firmware candidates |
-| `bin/ecu/linux-amd64/virtual-tire-pressure-ecu-sim-{1.0.0,1.1.0}` | Two tire firmware candidates |
+| `bin/mapper/linux-{amd64,arm64}/virtual-ethernet-mapper` | Precompiled mapper, one per architecture |
+| `bin/ecu/linux-{amd64,arm64}/virtual-thermal-ecu-sim-{1.0.0,1.1.0}` | Two thermal firmware candidates |
+| `bin/ecu/linux-{amd64,arm64}/virtual-tire-pressure-ecu-sim-{1.0.0,1.1.0}` | Two tire firmware candidates |
 | `config/virtual-ethernet-mapper.yaml` | Mapper DMI configuration |
 | `deploy/systemd/*.service` | Three independent services |
 | `deploy/libexec/activate-virtual-{thermal,tire}-ecu` | Two local firmware activation helpers |
-| `SHA256SUMS` / `RELEASE-METADATA.txt` | Runtime integrity checks and release provenance |
+| `manifests/samples/devices/linux-arm64/*-device-instance.yaml` | ARM64-specific Device instances (shared models remain at parent path) |
+| `SHA256SUMS` / `RELEASE-METADATA.txt` | Original AMD64 release checksums and provenance |
+| `runtime/linux-arm64/{SHA256SUMS,RELEASE-METADATA.txt}` | Original ARM64 release checksums and provenance |
 | `manifests/templates/nginx-edge.yaml` | Separate NGINX workload |
 
 ## Virtual Ethernet Mapper
@@ -432,7 +477,7 @@ For more detail, consult the KubeEdge [Device Management Interface](https://kube
 
 ## Create the testbed
 
-Choose one of the following installation paths. Both produce the same two-VM topology.
+Choose an AMD64 installation path (A or B), the physical ARM64 path (C), or combine them using a single cloud.
 
 ### Option A - Build the VMs from scratch
 
@@ -468,6 +513,10 @@ Useful illustrations from the existing documentation: [host-only network](doc/im
 
 The reference prebuilt images use the VM login `user` / `user123`; change the password when using the images outside an isolated evaluation environment.
 
+### Option C - Physical ARM64 edge (STM32MP257)
+
+Prepare a working CloudCore using the cloud part of Option A or B. Follow the [ARM64 EdgeCore installation guide](doc/stmp257-continuumx-edgecore-arm64-v1.23.md) for Debian 13, LAN connectivity, the unique node name `u2deb-edge-mp25-0`, and join recovery. Read the guide's critical `/bin` symlink warning before retrying a failed join. Do not reuse the AMD64 node name. Once EdgeCore is Ready, follow [Native ARM64 and heterogeneous validation](doc/native-multiarch-validation.md). No additional cloud VM is needed if the AMD64 deployment already exists.
+
 ### Confirm the cluster
 
 Open a terminal on the **cloud VM**:
@@ -476,19 +525,22 @@ Open a terminal on the **cloud VM**:
 kubectl get nodes -o wide
 ```
 
-Both `u2deb-cloud` and `u2deb-edge` should appear as `Ready`.
+The cloud and the selected edge node(s) should appear as `Ready`. Confirm `kubernetes.io/arch` is `amd64` for `u2deb-edge` and `arm64` for `u2deb-edge-mp25-0` using `kubectl get nodes -L kubernetes.io/arch`. The cloud Kubernetes name may be `u2deb-cloud.local`.
 
 ## Deploy both automotive ECUs
 
-This is the **VM installation path**. It assumes your Playground checkout contains the files from the [standalone runtime release](doc/multi-ecu-runtime-assets.md). If you previously operated an older single-ECU demo, review the cleanup notes below before starting the new services. The new Kubernetes Device resources are intended for a fresh run; do not reapply their default desired values over an existing installation.
+This section uses **AMD64 VirtualBox** as the worked example. ARM64 and heterogeneous deployments follow the [native multi-architecture guide](doc/native-multiarch-validation.md), which reuses the same installation commands with the selected architecture. Initialize the [binary submodule](doc/multi-ecu-runtime-assets.md) first. If you previously operated an older single-ECU demo, review the cleanup notes below before starting the new services. The new Kubernetes Device resources are intended for a fresh run; do not reapply their default desired values over an existing installation.
 
 ### 1. Check and transfer release files (host)
 
 ```bash
 cd /path/to/continuumx-playground
-sha256sum -c SHA256SUMS
-ssh user@192.168.56.11 'mkdir -p ~/continuumx-playground-stage'
-scp -r bin config deploy user@192.168.56.11:~/continuumx-playground-stage/
+git submodule update --init --recursive
+./scripts/prepare-playground-release.sh --verify --arch amd64
+ssh user@192.168.56.11 'mkdir -p ~/continuumx-playground-stage/bin/mapper ~/continuumx-playground-stage/bin/ecu'
+scp -r bin/mapper/linux-amd64 user@192.168.56.11:~/continuumx-playground-stage/bin/mapper/
+scp -r bin/ecu/linux-amd64 user@192.168.56.11:~/continuumx-playground-stage/bin/ecu/
+scp -r config deploy user@192.168.56.11:~/continuumx-playground-stage/
 ```
 
 ### 2. Install both virtual ECU services and the shared mapper (edge VM)
@@ -498,11 +550,19 @@ From the host, connect to **`u2deb-edge`**:
 ```bash
 ssh user@192.168.56.11
 cd ~/continuumx-playground-stage
+ARCH=amd64  # set arm64 on the ARM64 board (see native guide)
+uname -m
 ```
 
 If the old `continuumx-virtual-ecu.service` or `continuumx-virtual-ethernet.service` is still active on this VM, back up its configuration and disable the obsolete service before continuing. Do **not** delete its persistent state or modify EdgeCore. The following commands install the two new services and the mapper without requiring any development tools.
 
 ```bash
+# Stop if the selected runtime does not match the edge host architecture.
+case "$(uname -m):${ARCH:?set ARCH first}" in
+  x86_64:amd64|aarch64:arm64) ;;
+  *) echo "Wrong runtime architecture" >&2; exit 1 ;;
+esac
+
 # Install separate active-binary, mapper, configuration, and helper directories.
 sudo install -d -m 0755 \
   /opt/continuumx/virtual-thermal-ecu \
@@ -515,18 +575,18 @@ sudo install -d -m 0700 /opt/continuumx/firmware-candidates
 # Stage the two local firmware candidates for each ECU.
 for ecu in virtual-thermal-ecu virtual-tire-pressure-ecu; do
   for version in sim-1.0.0 sim-1.1.0; do
-    sudo install -m 0755 "bin/ecu/linux-amd64/${ecu}-${version}" \
+    sudo install -m 0755 "bin/ecu/linux-$ARCH/${ecu}-${version}" \
       "/opt/continuumx/firmware-candidates/${ecu}-${version}"
   done
 done
 
 # Start a new demo with sim-1.0.0. Existing ECU state files are not erased.
 # Stop existing ECU services first if this is an upgrade rather than a fresh install.
-sudo install -m 0755 bin/ecu/linux-amd64/virtual-thermal-ecu-sim-1.0.0 \
+sudo install -m 0755 bin/ecu/linux-$ARCH/virtual-thermal-ecu-sim-1.0.0 \
   /opt/continuumx/virtual-thermal-ecu/virtual-thermal-ecu
-sudo install -m 0755 bin/ecu/linux-amd64/virtual-tire-pressure-ecu-sim-1.0.0 \
+sudo install -m 0755 bin/ecu/linux-$ARCH/virtual-tire-pressure-ecu-sim-1.0.0 \
   /opt/continuumx/virtual-tire-pressure-ecu/virtual-tire-pressure-ecu
-sudo install -m 0755 bin/mapper/linux-amd64/virtual-ethernet-mapper \
+sudo install -m 0755 bin/mapper/linux-$ARCH/virtual-ethernet-mapper \
   /opt/continuumx/virtual-ethernet-mapper/virtual-ethernet-mapper
 
 sudo install -m 0644 config/virtual-ethernet-mapper.yaml \
@@ -535,7 +595,9 @@ sudo install -m 0755 deploy/libexec/activate-virtual-thermal-ecu \
   /usr/local/libexec/continuumx/activate-virtual-thermal-ecu
 sudo install -m 0755 deploy/libexec/activate-virtual-tire-ecu \
   /usr/local/libexec/continuumx/activate-virtual-tire-ecu
-sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/
+sudo install -m 0644 deploy/systemd/continuumx-virtual-ethernet-mapper.service \
+  deploy/systemd/continuumx-virtual-thermal-ecu.service \
+  deploy/systemd/continuumx-virtual-tire-ecu.service /etc/systemd/system/
 sudo systemctl daemon-reload
 
 # Start ECU services before the mapper.
@@ -566,7 +628,8 @@ On the **host**, copy the four manifests:
 
 ```bash
 ssh user@192.168.56.10 'mkdir -p ~/continuumx-demo'
-scp manifests/samples/devices/*.yaml user@192.168.56.10:~/continuumx-demo/
+scp manifests/samples/devices/{thermal,tire-pressure}-device-{model,instance}.yaml \
+  user@192.168.56.10:~/continuumx-demo/
 ```
 
 On **u2deb-cloud**:
@@ -612,6 +675,8 @@ Repeat after at least one collection interval (normally 10–20 seconds) and ver
 **Older single-ECU installations:** stop and disable the obsolete `continuumx-virtual-ecu.service` and `continuumx-virtual-ethernet.service` if present, after backing up their state and configurations. Avoid having the legacy thermal Device (`automotive-thermal-ecu-001`) and the new Device address the same simulated ECU. Never run two mappers registering `virtual-ethernet` at once.
 
 ## Use the device twins
+
+The commands below use the AMD64 Device names. For ARM64 use the names ending in `-arm64-001` and run edge-side health/PID commands on `u2deb-edge-mp25-0`; see the [native guide](doc/native-multiarch-validation.md) for parameterized checks.
 
 Run the following commands on **u2deb-cloud**, after installing the two services and registering the new Device.
 
@@ -702,6 +767,8 @@ patch_tire_property pressureThreshold 210
 Stopping the leak does **not** restore pressure already lost. The ECU's persisted state survives firmware restarts.
 
 ## Exercise: independent firmware updates
+
+The commands use AMD64 names; for ARM64 select the corresponding `-arm64-001` Device and board. For cross-node isolation use the [native validation guide](doc/native-multiarch-validation.md).
 
 In a fresh installation both ECUs start with `sim-1.0.0`, and each Device independently accepts a desired firmware change to `sim-1.1.0`. Firmware activation replaces **only the matching executable**, restarts **only its ECU service**, verifies `/v1/health`, and then reports the actual version through the shared mapper. Neither the other ECU nor the mapper should restart.
 
@@ -846,7 +913,7 @@ kubectl delete -f nginx-edge.yaml
 
 ## Development and validation
 
-The Playground contains precompiled, standalone Linux AMD64 runtime artifacts. Users and contributors **do not need the private mapper source repository, Go SDK, or a Kubernetes cluster** to run the local release-integrity checks. Run these checks from the Playground repository root on a Linux AMD64 machine:
+The Playground pins precompiled Linux AMD64 and ARM64 runtime artifacts using the `bin/` Git submodule. Users and contributors **do not need the private mapper source repository, Go SDK, or a Kubernetes cluster** to run the local release-integrity checks. Run these checks from the Playground repository root on a Linux AMD64 machine:
 
 ```bash
 # Check the release verifier's shell syntax.
@@ -855,11 +922,13 @@ bash -n scripts/prepare-playground-release.sh
 # Exercise the verifier with isolated test fixtures (no production ECU required).
 python3 -m unittest discover -s tests -v
 
-# Verify the actual committed runtime artifacts, provenance metadata and hashes.
-./scripts/prepare-playground-release.sh --verify
+# Verify the actual pinned runtime artifacts, provenance metadata and hashes.
+git submodule update --init --recursive
+./scripts/prepare-playground-release.sh --verify --arch amd64
+./scripts/prepare-playground-release.sh --verify --arch arm64
 ```
 
-The tests require Python 3, a C compiler (`cc`, typically provided by `gcc`), `file`, `sha256sum`, and a Linux x86-64 host. The unit tests compile small temporary ELF fixtures and do not run the virtual ECUs or connect to EdgeCore. Their test class may **skip** on hosts lacking prerequisites, so do not interpret skipped tests as successful verification. The final command independently checks the **actual distributed release**: its exact inventory, existing `SHA256SUMS`, ELF architecture, firmware-version identities, executable permissions, and `RELEASE-METADATA.txt`. It is **read-only**; do not regenerate checksums to hide a failed verification.
+The tests require Python 3, a C compiler (`cc`, typically provided by `gcc`), `file`, `sha256sum`, and a Linux x86-64 host. The unit tests compile small temporary native ELF fixtures and use synthetic ARM64 headers with a mock emulator; they do not run the production virtual ECUs or connect to EdgeCore. Their test class may **skip** on hosts lacking prerequisites, so do not interpret skipped tests as successful verification. The final two commands independently check each **actual distributed release** (install `qemu-user-static-aarch64` on Fedora or `qemu-user-static` on Debian/Ubuntu to execute ARM64 firmware version checks on AMD64): its original 16-entry checksum inventory, ELF architecture, firmware-version identities, executable permissions, and `RELEASE-METADATA.txt`. It is **read-only**; do not regenerate checksums to hide a failed verification.
 
 ### Continuous integration: GitHub and GitLab
 
@@ -870,14 +939,14 @@ The repository provides equivalent checks for both hosting platforms:
 | GitHub Actions | `.github/workflows/validate-playground.yml` | Pull requests targeting `main`, pushes to `main`, and manual runs | **Actions** tab and pull-request checks |
 | GitLab CI/CD | `.gitlab-ci.yml` | Merge requests targeting the GitLab default branch and pushes to that branch | **Build to  Pipelines** and merge-request pipelines |
 
-Each pipeline uses Linux AMD64, installs the test prerequisites, rejects the wrong runner architecture, executes the Python unit tests, and verifies the checked-in runtime artifacts. No credentials or repository secrets are required for these checks. Both hosts execute CI independently; successful CI on one platform does not imply that the other has run.
+Each pipeline uses Linux AMD64, installs the test prerequisites, rejects the wrong runner architecture, executes the Python unit tests, and initializes the public submodule and verifies both architectures, with ARM64 firmware execution through QEMU. No credentials or repository secrets are required for these checks. Both hosts execute CI independently; successful CI on one platform does not imply that the other has run.
 
 GitHub Actions must be enabled for the repository. On GitLab, an available runner capable of executing the `ubuntu:24.04` container image is required; check that CI/CD pipelines are enabled on your GitLab server. To **block merges** when checks fail, configure a required status check in GitHub branch protection/rulesets and require successful pipelines in GitLab's merge settings. Merely defining the workflow files reports failures but does not automatically enforce those merge policies.
 
-These tests verify the **distribution and verification code**, not end-to-end orchestration. For independent firmware-update, DMI reporting, and ECU isolation acceptance tests on the reference VMs, follow the [Multi-ECU VM validation guide](doc/multi-ecu-vm-validation.md).
+These tests verify the **distribution and verification code**, not end-to-end orchestration. For independent firmware-update, DMI reporting, and ECU isolation acceptance tests on the reference VMs, follow the [Multi-ECU VM validation guide](doc/multi-ecu-vm-validation.md) or the [native multi-architecture validation guide](doc/native-multiarch-validation.md).
 
 ## Scope
 
-This VM Playground demonstrates one shared DMI mapper controlling **two isolated simulated ECUs**, concurrent DeviceTwin reporting, cloud-originated control, per-ECU firmware replacement, and Kubernetes workload placement. The separate Podman/Compose lab is maintained independently; this VM update makes **no claim of multi-ECU support in that lab**. Consult its [own instructions](doc/docker-playground-howto.md).
+This native Playground demonstrates one shared DMI mapper per edge node controlling **two isolated simulated ECUs**, concurrent DeviceTwin reporting, cloud-originated control, per-ECU firmware replacement, and Kubernetes workload placement. The separate Podman/Compose lab is maintained independently; this native update does not modify or validate that lab. Initialize `bin/` before building its images. Consult its [own instructions](doc/docker-playground-howto.md).
 
 Neither virtual ECU uses physical automotive Ethernet or tire/thermal sensors. The simulated firmware-update workflow is not an automotive OTA security architecture. For underlying platform capabilities, see [ContinuumX](https://github.com/neotera-eu/continuumx) and [KubeEdge](https://kubeedge.io/docs/).

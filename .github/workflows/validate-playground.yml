@@ -22,11 +22,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+          submodules: recursive
 
       - name: Install validation dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3 gcc file
+          sudo apt-get install -y --no-install-recommends python3 gcc file qemu-user-static
 
       - name: Require Linux AMD64 and native tools
         shell: bash
@@ -44,5 +45,7 @@ jobs:
       - name: Run offline release verifier tests
         run: python3 -m unittest discover -s tests -v
 
-      - name: Verify committed multi-ECU runtime
-        run: bash scripts/prepare-playground-release.sh --verify
+      - name: Verify pinned multi-ECU runtimes
+        run: |
+          bash scripts/prepare-playground-release.sh --verify --arch amd64
+          bash scripts/prepare-playground-release.sh --verify --arch arm64
