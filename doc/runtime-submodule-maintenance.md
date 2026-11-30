@@ -151,7 +151,7 @@ done
 git add SHA256SUMS RELEASE-METADATA.txt SHA256SUMS.arm64 RELEASE-METADATA.arm64.txt manifests/samples/devices/linux-arm64/
 ```
 
-The original hashes and metadata are unmodified. The ARM64 checksum entries still use their original archive-relative names; the read-only verifier resolves them to the suffixed root metadata and ARM64 YAML directory, so no custom release manager is required. The v1.0.0 checksum file stays in the old Git history and backup, not in the new parent commit.
+This import preserves the original hashes and metadata. The read-only verifier accepts the archive-relative entries copied by this procedure as well as checkout-relative entries for the suffixed root metadata and ARM64 YAML directory. The v1.0.0 checksum file stays in the old Git history and backup.
 
 ## E. Validate, commit and review
 

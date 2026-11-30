@@ -58,8 +58,7 @@ artifacts=(
   RELEASE-METADATA.txt
 )
 
-# Keep the original inventories byte-for-byte. ARM64 YAMLs and root-level
-# provenance filenames are mapped to their original archive paths.
+# Resolve archive paths for ARM64 YAMLs and metadata to their checkout paths.
 sums=SHA256SUMS
 metadata=RELEASE-METADATA.txt
 if [[ "$arch" == arm64 ]]; then
@@ -76,31 +75,29 @@ local_path() {
 }
 [[ -f "$sums" && -s "$sums" && ! -L "$sums" ]] || fail "Missing, empty or linked checksum manifest: $sums"
 
-declare -A expected=() seen=()
+declare -A allowed_paths=() seen=()
 for path in "${artifacts[@]}"; do
-  expected["$path"]=1
   local_file=$(local_path "$path")
+  allowed_paths["$path"]=$local_file
+  allowed_paths["$local_file"]=$local_file
   [[ -f "$local_file" && -s "$local_file" && ! -L "$local_file" ]] || fail "Missing, empty or linked release artifact: $local_file (initialize bin submodule and import release metadata)"
 done
 
-# Validate the original paths before reading any checksummed file.
+# Count each artifact once, even if both its archive and checkout paths are listed.
 count=0
 while IFS= read -r line || [[ -n "$line" ]]; do
   [[ "$line" =~ ^([0-9a-f]{64})[[:space:]][[:space:]](.+)$ ]] || fail 'Malformed SHA256SUMS entry'
   digest=${BASH_REMATCH[1]}
   path=${BASH_REMATCH[2]#./}
-  [[ -n ${expected[$path]+yes} ]] || fail "Unexpected checksummed path: $path"
-  [[ -z ${seen[$path]+yes} ]] || fail "Duplicate checksummed path: $path"
-  seen["$path"]=1
-  local_file=$(local_path "$path")
+  local_file=${allowed_paths[$path]:-}
+  [[ -n "$local_file" ]] || fail "Unexpected checksummed path: $path"
+  [[ -z ${seen[$local_file]+yes} ]] || fail "Duplicate checksummed path: $path"
+  seen["$local_file"]=1
   actual=$(sha256sum -- "$local_file") || fail "Cannot read: $local_file"
   [[ ${actual%% *} == "$digest" ]] || fail "A release checksum does not match: $local_file"
   ((count+=1))
 done < "$sums"
 [[ $count -eq ${#artifacts[@]} ]] || fail "SHA256SUMS lists $count artifacts, expected ${#artifacts[@]}"
-for path in "${artifacts[@]}"; do
-  [[ -n ${seen[$path]+yes} ]] || fail "Artifact is not included in SHA256SUMS: $path"
-done
 
 metadata_field() {
   local pattern=$1

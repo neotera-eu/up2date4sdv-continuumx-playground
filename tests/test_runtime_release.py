@@ -236,9 +236,10 @@ class MultiECUReleaseVerifierTests(unittest.TestCase):
         emulator.chmod(0o755)
         self.arm_env = dict(os.environ, PATH=str(emulator_dir) + os.pathsep + os.environ.get("PATH", ""))
 
-    def write_arm_checksums(self):
+    def write_arm_checksums(self, *, checkout_paths=False):
         (self.root / "SHA256SUMS.arm64").write_text("".join(
-            f"{hashlib.sha256((self.root / target).read_bytes()).hexdigest()}  ./{original}\n"
+            f"{hashlib.sha256((self.root / target).read_bytes()).hexdigest()}  "
+            f"./{target if checkout_paths else original}\n"
             for original, target in sorted(self.arm_paths.items())
         ))
 
@@ -258,6 +259,24 @@ class MultiECUReleaseVerifierTests(unittest.TestCase):
         result = self.verify_arm()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("checksum", result.stderr)
+
+    def test_arm64_checksums_accept_checkout_paths(self):
+        self.arm_fixture()
+        self.write_arm_checksums(checkout_paths=True)
+        result = self.verify_arm()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("16 artifacts, 5 Linux/ARM64", result.stdout)
+
+    def test_arm64_archive_and_checkout_paths_for_same_artifact_are_duplicates(self):
+        self.arm_fixture()
+        manifest = self.root / "SHA256SUMS.arm64"
+        entry = next(line for line in manifest.read_text().splitlines()
+                     if line.endswith("./RELEASE-METADATA.txt"))
+        with manifest.open("a") as stream:
+            stream.write(entry.replace("./RELEASE-METADATA.txt", "./RELEASE-METADATA.arm64.txt") + "\n")
+        result = self.verify_arm()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Duplicate checksummed path", result.stderr)
 
     def test_arm64_wrong_node_rejected_even_with_matching_hash(self):
         self.arm_fixture()
