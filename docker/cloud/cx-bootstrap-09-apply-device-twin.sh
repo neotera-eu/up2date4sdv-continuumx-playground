@@ -2,6 +2,8 @@
 # Apply automotive DeviceModel + Device once the edge node is Ready.
 #
 # Manifests live at /opt/cx/devices/ (copied from manifests/samples/devices).
+# After apply, signal the edge (shared cx-join volume) so it can restart the
+# mapper once Devices exist — otherwise DMI may have registered with no twins.
 
 THERMAL=automotive-thermal-ecu-fw-001
 TIRE=automotive-tire-pressure-ecu-fw-001
@@ -30,9 +32,15 @@ kubectl apply -f /opt/cx/devices/tire-pressure-device-model.yaml
 kubectl apply -f /opt/cx/devices/thermal-device-instance.yaml
 kubectl apply -f /opt/cx/devices/tire-pressure-device-instance.yaml
 
+# Edge watches this file and restarts the mapper once (see edge bootstrap 06).
+mkdir -p /var/cx-join
+date -u +%Y-%m-%dT%H:%M:%SZ > /var/cx-join/devices-applied
+chmod 644 /var/cx-join/devices-applied
+echo "signaled edge via /var/cx-join/devices-applied"
+
 echo "waiting for DeviceStatus twins on ${THERMAL} and ${TIRE}"
 ok=0
-for _ in $(seq 1 90); do
+for _ in $(seq 1 120); do
   thermal=$(kubectl get devicestatus "$THERMAL" -n default \
     -o jsonpath='{.status.twins[*].propertyName}' 2>/dev/null || true)
   tire=$(kubectl get devicestatus "$TIRE" -n default \
@@ -55,8 +63,8 @@ if [[ -f /opt/cx/nginx-edge.yaml ]]; then
 fi
 
 if [[ "$ok" != 1 ]]; then
-  echo "warning: DeviceStatus twins not ready yet (mapper/ECU may still be starting)"
-  exit 0
+  echo "error: DeviceStatus twins not ready for ${THERMAL} / ${TIRE}"
+  exit 1
 fi
 
 echo "device twin resources ready"

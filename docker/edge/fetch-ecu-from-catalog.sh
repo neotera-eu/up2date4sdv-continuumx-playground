@@ -71,8 +71,9 @@ done
 
 echo "fetching firmware ${NAME}@${VERSION} from ${URL}"
 tmp="$(mktemp "${CANDIDATES}/.download.XXXXXX")"
-if ! curl -fsSL --max-time "$TIMEOUT" -o "$tmp" "$URL"; then
-  rm -f "$tmp"
+hdr="$(mktemp "${CANDIDATES}/.headers.XXXXXX")"
+if ! curl -fsSL --max-time "$TIMEOUT" -D "$hdr" -o "$tmp" "$URL"; then
+  rm -f "$tmp" "$hdr"
   echo "error: catalog download failed for ${NAME}@${VERSION}" >&2
   exit 1
 fi
@@ -83,14 +84,43 @@ chmod go-w "$tmp"
 
 embedded="$(/usr/bin/env "$tmp" -version 2>/dev/null || true)"
 if [[ "$embedded" != "$VERSION" ]]; then
-  rm -f "$tmp"
+  rm -f "$tmp" "$hdr"
   echo "error: downloaded binary reports '${embedded}', expected '${VERSION}'" >&2
   exit 1
 fi
 
+file_sha="$(sha256sum "$tmp" | awk '{print $1}')"
+# Catalog publishes the digest on the download response and in /api/firmwares.
+hdr_sha="$(awk 'BEGIN{IGNORECASE=1} tolower($1)=="x-firmware-sha256:"{gsub(/\r/,"",$2); print $2; exit}' "$hdr")"
+meta_sha=""
+if meta_json="$(curl -fsS --max-time 5 "${BASE}/api/firmwares" 2>/dev/null)"; then
+  meta_sha="$(printf '%s' "$meta_json" | tr -d ' \n\t' | tr '{' '\n' \
+    | grep -F "\"name\":\"${NAME}\"" \
+    | grep -F "\"version\":\"${VERSION}\"" \
+    | head -n1 \
+    | sed -n 's/.*"sha256":"\([a-fA-F0-9]\{64\}\)".*/\1/p')"
+fi
+expected_sha="${hdr_sha:-$meta_sha}"
+if [[ -z "$expected_sha" ]]; then
+  rm -f "$tmp" "$hdr"
+  echo "error: catalog did not publish sha256 for ${NAME}@${VERSION}" >&2
+  exit 1
+fi
+if [[ -n "$hdr_sha" && -n "$meta_sha" && "$hdr_sha" != "$meta_sha" ]]; then
+  rm -f "$tmp" "$hdr"
+  echo "error: catalog header/list sha disagree for ${NAME}@${VERSION}" >&2
+  exit 1
+fi
+if [[ "$file_sha" != "$expected_sha" ]]; then
+  rm -f "$tmp" "$hdr"
+  echo "error: sha256 mismatch for ${NAME}@${VERSION} file=${file_sha} catalog=${expected_sha}" >&2
+  exit 1
+fi
+rm -f "$hdr"
+
 mv -f "$tmp" "$SOURCE"
-echo "staged candidate ${SOURCE}"
-echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) fetched ${NAME}@${VERSION} from ${URL}" \
+echo "staged candidate ${SOURCE} sha256=${file_sha}"
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) fetched ${NAME}@${VERSION} from ${URL} sha256=${file_sha}" \
   >>/var/log/continuumx-catalog-fetch.log
 
 if [[ "$INSTALL_ACTIVE" == 1 ]]; then

@@ -41,6 +41,12 @@ $(SERVICES):
 	@:
 
 build:
+	@test -x ../bin/mapper/linux-amd64/virtual-ethernet-mapper \
+	  || { echo "missing bin/mapper (run: git submodule update --init --recursive)"; exit 1; }
+	@test -x ../bin/ecu/linux-amd64/virtual-thermal-ecu-sim-1.0.0 \
+	  || { echo "missing bin/ecu (run: git submodule update --init --recursive)"; exit 1; }
+	@test -x ../bin/ecu/linux-amd64/virtual-tire-pressure-ecu-sim-1.0.0 \
+	  || { echo "missing bin/ecu tire binaries"; exit 1; }
 ifeq ($(strip $(ARGS)),)
 	$(COMPOSE) build
 else

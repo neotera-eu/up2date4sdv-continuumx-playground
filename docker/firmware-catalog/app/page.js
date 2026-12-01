@@ -23,7 +23,7 @@ export default function Page() {
   const [form, setForm] = useState({
     name: "",
     version: "",
-    deviceModel: "automotive-thermal-ecu",
+    deviceModel: "automotive-thermal-ecu-fw-demo",
     description: "",
     file: null,
   });
@@ -80,7 +80,7 @@ export default function Page() {
       setForm({
         name: "",
         version: "",
-        deviceModel: "automotive-thermal-ecu",
+        deviceModel: "automotive-thermal-ecu-fw-demo",
         description: "",
         file: null,
       });
@@ -271,7 +271,7 @@ export default function Page() {
                 Device model
                 <input
                   value={form.deviceModel}
-                  placeholder="automotive-thermal-ecu"
+                  placeholder="automotive-thermal-ecu-fw-demo"
                   onChange={(e) => onField("deviceModel", e.target.value)}
                 />
               </label>

@@ -108,7 +108,8 @@ wait_ready() {
       log "TIMEOUT after ${elapsed}s"
       podman exec "$CLOUD" journalctl -u cx-bootstrap -n 50 --no-pager 2>&1 | tail -60 || true
       podman exec "$EDGE" journalctl -u cx-bootstrap -n 40 --no-pager 2>&1 | tail -50 || true
-      podman exec "$EDGE" journalctl -u continuumx-virtual-ecu -n 40 --no-pager 2>&1 | tail -40 || true
+      podman exec "$EDGE" journalctl -u continuumx-virtual-thermal-ecu -n 40 --no-pager 2>&1 | tail -40 || true
+      podman exec "$EDGE" journalctl -u continuumx-virtual-tire-ecu -n 40 --no-pager 2>&1 | tail -40 || true
       podman exec "$EDGE" journalctl -u continuumx-virtual-ethernet-mapper -n 40 --no-pager 2>&1 | tail -40 || true
       return 1
     fi
@@ -257,6 +258,36 @@ verify_e2e() {
   podman exec "$EDGE" grep -q 'fetched virtual-thermal-ecu@sim-1.0.0' /var/log/continuumx-catalog-fetch.log \
     && podman exec "$EDGE" grep -q 'fetched virtual-tire-pressure-ecu@sim-1.0.0' /var/log/continuumx-catalog-fetch.log \
     || { log "FAIL: boot firmware was not fetched from the catalog"; return 1; }
+
+  # SHA-256 of every staged candidate must equal the catalog record.
+  local sha_out
+  sha_out="$(podman exec "$EDGE" bash -c '
+    set -euo pipefail
+    catalog=$(curl -fsS http://firmware-catalog:3100/api/firmwares)
+    matches=0
+    for path in /opt/continuumx/firmware-candidates/*; do
+      [[ -f "$path" ]] || continue
+      sum=$(sha256sum "$path" | awk "{print \$1}")
+      base=$(basename "$path")
+      # candidates are named <catalog-name>-sim-X.Y.Z
+      name=${base%-sim-*}
+      ver="sim-${base##*-sim-}"
+      cat_sum=$(printf "%s" "$catalog" | tr -d " \n\t" | tr "{" "\n" \
+        | grep -F "\"name\":\"${name}\"" \
+        | grep -F "\"version\":\"${ver}\"" \
+        | head -n1 \
+        | sed -n "s/.*\"sha256\":\"\\([a-fA-F0-9]\\{64\\}\)\".*/\\1/p")
+      if [[ "$sum" == "$cat_sum" && -n "$cat_sum" ]]; then
+        echo "MATCH ${name}@${ver}"
+        matches=$((matches+1))
+      else
+        echo "MISMATCH ${name}@${ver} edge=${sum} catalog=${cat_sum}"
+        exit 1
+      fi
+    done
+    [[ "$matches" -ge 2 ]]
+  ')" || { log "FAIL: catalog SHA mismatch"; echo "$sha_out"; return 1; }
+  log "PASS catalog SHA: $(echo "$sha_out" | tr '\n' ' ')"
   log "PASS boot: both ECUs sim-1.0.0 from catalog"
 
   local device_ok=0

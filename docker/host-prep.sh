@@ -22,6 +22,7 @@ HOSTS_BACKUP=/etc/hosts.backup
 CONFLICT_NAMES=(
   cloud
   mqtt-broker
+  firmware-catalog
   u2deb-cloud
   u2deb-edge
   u2deb-cloud.local

@@ -28,8 +28,10 @@ edge_ready=no
 demo_ready=no
 fw_ready=no
 mapper_ready=no
-ecu_ready=no
-device_ready=no
+thermal_ready=no
+tire_ready=no
+thermal_device_ready=no
+tire_device_ready=no
 # Prefer compose health when present, else treat running as ready.
 mqtt_health=$(podman inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' \
   continuumx-playground_mqtt-broker_1 2>/dev/null || true)
@@ -51,11 +53,17 @@ podman exec continuumx-playground_edge_1 \
   systemctl is-active --quiet continuumx-virtual-ethernet-mapper 2>/dev/null \
   && mapper_ready=yes || true
 podman exec continuumx-playground_edge_1 \
-  systemctl is-active --quiet continuumx-virtual-ecu 2>/dev/null \
-  && ecu_ready=yes || true
+  systemctl is-active --quiet continuumx-virtual-thermal-ecu 2>/dev/null \
+  && thermal_ready=yes || true
+podman exec continuumx-playground_edge_1 \
+  systemctl is-active --quiet continuumx-virtual-tire-ecu 2>/dev/null \
+  && tire_ready=yes || true
 podman exec continuumx-playground_cloud_1 \
   kubectl get device automotive-thermal-ecu-fw-001 -n default >/dev/null 2>&1 \
-  && device_ready=yes || true
+  && thermal_device_ready=yes || true
+podman exec continuumx-playground_cloud_1 \
+  kubectl get device automotive-tire-pressure-ecu-fw-001 -n default >/dev/null 2>&1 \
+  && tire_device_ready=yes || true
 
 cat <<EOF
 
@@ -69,9 +77,11 @@ cat <<EOF
     edge             : container=${edge_ctr}  ready=${edge_ready}
     servicebus-demo  : container=${demo_ctr}  ready=${demo_ready}
     firmware-catalog : container=${fw_ctr}  ready=${fw_ready}
-    virtual-ecu      : continuumx-virtual-ecu  ready=${ecu_ready}
+    thermal-ecu      : continuumx-virtual-thermal-ecu  ready=${thermal_ready}
+    tire-ecu         : continuumx-virtual-tire-ecu  ready=${tire_ready}
     mapper           : continuumx-virtual-ethernet-mapper  ready=${mapper_ready}
-    device-twin      : automotive-thermal-ecu-fw-001  ready=${device_ready}
+    thermal-device   : automotive-thermal-ecu-fw-001  ready=${thermal_device_ready}
+    tire-device      : automotive-tire-pressure-ecu-fw-001  ready=${tire_device_ready}
     (first cold start usually finishes in about 1-2 minutes)
 
 ------------------------------------------------------------
@@ -126,11 +136,17 @@ cat <<EOF
   Catalog packages:
     http://${HOST}:3100/api/download?name=virtual-thermal-ecu&version=sim-1.0.0
     http://${HOST}:3100/api/download?name=virtual-thermal-ecu&version=sim-1.1.0
+    http://${HOST}:3100/api/download?name=virtual-tire-pressure-ecu&version=sim-1.0.0
+    http://${HOST}:3100/api/download?name=virtual-tire-pressure-ecu&version=sim-1.1.0
 
   Patch desired coolant target to 63.0 (index 14):
     kubectl patch device automotive-thermal-ecu-fw-001 -n default --type=json \\
       -p='[{"op":"test","path":"/spec/properties/14/name","value":"targetCoolantTemperature"},
            {"op":"replace","path":"/spec/properties/14/desired/value","value":"63.0"}]'
+
+  Tire device firmware OTA (sim-1.1.0):
+    kubectl get device automotive-tire-pressure-ecu-fw-001 -n default -o json \\
+      | jq -r '.spec.properties[] | select(.name=="firmwareVersion") | .desired.value'
 
 ------------------------------------------------------------
   ServiceBus demo (Next.js)

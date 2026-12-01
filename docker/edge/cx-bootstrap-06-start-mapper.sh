@@ -42,3 +42,18 @@ if ! systemctl is-active --quiet continuumx-virtual-ethernet-mapper; then
 fi
 
 echo "mapper active; socket=$(ls -l /etc/kubeedge/virtual-ethernet-mapper.sock 2>/dev/null || echo pending)"
+
+# Cloud applies Devices after the edge is Ready and writes devices-applied.
+# Restart the mapper once so DMI picks up both Device reporters.
+(
+  for _ in $(seq 1 120); do
+    if [[ -f /var/cx-join/devices-applied ]]; then
+      echo "devices-applied seen; restarting mapper for Device twin registration"
+      systemctl restart continuumx-virtual-ethernet-mapper.service || true
+      exit 0
+    fi
+    sleep 2
+  done
+  echo "warning: /var/cx-join/devices-applied never appeared; mapper not re-armed"
+) >/var/log/cx-mapper-rearm.log 2>&1 &
+disown || true

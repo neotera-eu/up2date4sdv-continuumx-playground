@@ -14,6 +14,7 @@ seed_one() {
   version="$2"
   src="$3"
   desc="$4"
+  model="$5"
 
   if [ ! -f "$src" ]; then
     echo "seed skip ${name}@${version}: missing ${src}"
@@ -28,10 +29,10 @@ seed_one() {
   id="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || echo "${name}-${version}")"
   uploaded="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-  node - "$META" "$name" "$version" "$desc" "$stored" "$size" "$sha" "$id" "$uploaded" "$src" <<'NODE'
+  node - "$META" "$name" "$version" "$desc" "$stored" "$size" "$sha" "$id" "$uploaded" "$src" "$model" <<'NODE'
 const fs = require("fs");
 const path = require("path");
-const [metaPath, name, version, description, storedAs, size, sha256, id, uploadedAt, src] = process.argv.slice(2);
+const [metaPath, name, version, description, storedAs, size, sha256, id, uploadedAt, src, deviceModel] = process.argv.slice(2);
 let items = [];
 try {
   const parsed = JSON.parse(fs.readFileSync(metaPath, "utf8"));
@@ -43,7 +44,7 @@ items.push({
   name,
   version,
   description,
-  deviceModel: "automotive-thermal-ecu-fw-demo",
+  deviceModel,
   originalName: path.basename(src),
   storedAs,
   size: Number(size),
@@ -51,25 +52,29 @@ items.push({
   uploadedAt,
 });
 fs.writeFileSync(metaPath, JSON.stringify({ items }, null, 2));
-console.log(`seeded ${name}@${version} (${size} bytes)`);
+console.log(`seeded ${name}@${version} model=${deviceModel} (${size} bytes)`);
 NODE
 }
 
 # Official playground binaries from bin/ecu/linux-amd64/.
 seed_one virtual-thermal-ecu sim-1.0.0 \
   "${SEED_DIR}/virtual-thermal-ecu-sim-1.0.0" \
-  "Initial Virtual Thermal ECU (bin/ecu …-sim-1.0.0) — edge boot baseline"
+  "Initial Virtual Thermal ECU (bin/ecu …-sim-1.0.0) — edge boot baseline" \
+  automotive-thermal-ecu-fw-demo
 
 seed_one virtual-thermal-ecu sim-1.1.0 \
   "${SEED_DIR}/virtual-thermal-ecu-sim-1.1.0" \
-  "Update candidate Virtual Thermal ECU (bin/ecu …-sim-1.1.0) — twin OTA target"
+  "Update candidate Virtual Thermal ECU (bin/ecu …-sim-1.1.0) — twin OTA target" \
+  automotive-thermal-ecu-fw-demo
 
 seed_one virtual-tire-pressure-ecu sim-1.0.0 \
   "${SEED_DIR}/virtual-tire-pressure-ecu-sim-1.0.0" \
-  "Initial Virtual Tire-Pressure ECU (bin/ecu …-sim-1.0.0) — edge boot baseline"
+  "Initial Virtual Tire-Pressure ECU (bin/ecu …-sim-1.0.0) — edge boot baseline" \
+  automotive-tire-pressure-ecu-fw-demo
 
 seed_one virtual-tire-pressure-ecu sim-1.1.0 \
   "${SEED_DIR}/virtual-tire-pressure-ecu-sim-1.1.0" \
-  "Update candidate Virtual Tire-Pressure ECU (bin/ecu …-sim-1.1.0) — twin OTA target"
+  "Update candidate Virtual Tire-Pressure ECU (bin/ecu …-sim-1.1.0) — twin OTA target" \
+  automotive-tire-pressure-ecu-fw-demo
 
 exec node server.js
