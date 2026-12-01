@@ -1,5 +1,6 @@
 #!/bin/sh
 # Seed Virtual ECU firmware binaries into the catalog volume, then start Next.js.
+# Packages are arch-qualified: <ecu>-amd64 / <ecu>-arm64.
 set -eu
 
 DATA_DIR="${FIRMWARE_DATA_DIR:-/data/firmwares}"
@@ -8,6 +9,25 @@ META="${DATA_DIR}/meta.json"
 FILES="${DATA_DIR}/files"
 
 mkdir -p "$FILES"
+
+# Drop legacy unsuffixed playground names so only arch-qualified packages remain.
+if [ -f "$META" ]; then
+  node - "$META" <<'NODE'
+const fs = require("fs");
+const metaPath = process.argv[2];
+let items = [];
+try {
+  const parsed = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+  if (Array.isArray(parsed.items)) items = parsed.items;
+} catch {}
+const legacy = new Set(["virtual-thermal-ecu", "virtual-tire-pressure-ecu"]);
+const kept = items.filter((x) => !legacy.has(x.name));
+if (kept.length !== items.length) {
+  fs.writeFileSync(metaPath, JSON.stringify({ items: kept }, null, 2));
+  console.log(`pruned ${items.length - kept.length} legacy unsuffixed firmware entries`);
+}
+NODE
+fi
 
 seed_one() {
   name="$1"
@@ -56,25 +76,27 @@ console.log(`seeded ${name}@${version} model=${deviceModel} (${size} bytes)`);
 NODE
 }
 
-# Official playground binaries from bin/ecu/linux-amd64/.
-seed_one virtual-thermal-ecu sim-1.0.0 \
-  "${SEED_DIR}/virtual-thermal-ecu-sim-1.0.0" \
-  "Initial Virtual Thermal ECU (bin/ecu …-sim-1.0.0) — edge boot baseline" \
-  automotive-thermal-ecu-fw-demo
+# Official playground binaries from bin/ecu/linux-{amd64,arm64}/.
+for arch in amd64 arm64; do
+  seed_one "virtual-thermal-ecu-${arch}" sim-1.0.0 \
+    "${SEED_DIR}/${arch}/virtual-thermal-ecu-sim-1.0.0" \
+    "Initial Virtual Thermal ECU ${arch} (bin/ecu …-sim-1.0.0) — edge boot baseline" \
+    automotive-thermal-ecu-fw-demo
 
-seed_one virtual-thermal-ecu sim-1.1.0 \
-  "${SEED_DIR}/virtual-thermal-ecu-sim-1.1.0" \
-  "Update candidate Virtual Thermal ECU (bin/ecu …-sim-1.1.0) — twin OTA target" \
-  automotive-thermal-ecu-fw-demo
+  seed_one "virtual-thermal-ecu-${arch}" sim-1.1.0 \
+    "${SEED_DIR}/${arch}/virtual-thermal-ecu-sim-1.1.0" \
+    "Update candidate Virtual Thermal ECU ${arch} (bin/ecu …-sim-1.1.0) — twin OTA target" \
+    automotive-thermal-ecu-fw-demo
 
-seed_one virtual-tire-pressure-ecu sim-1.0.0 \
-  "${SEED_DIR}/virtual-tire-pressure-ecu-sim-1.0.0" \
-  "Initial Virtual Tire-Pressure ECU (bin/ecu …-sim-1.0.0) — edge boot baseline" \
-  automotive-tire-pressure-ecu-fw-demo
+  seed_one "virtual-tire-pressure-ecu-${arch}" sim-1.0.0 \
+    "${SEED_DIR}/${arch}/virtual-tire-pressure-ecu-sim-1.0.0" \
+    "Initial Virtual Tire-Pressure ECU ${arch} (bin/ecu …-sim-1.0.0) — edge boot baseline" \
+    automotive-tire-pressure-ecu-fw-demo
 
-seed_one virtual-tire-pressure-ecu sim-1.1.0 \
-  "${SEED_DIR}/virtual-tire-pressure-ecu-sim-1.1.0" \
-  "Update candidate Virtual Tire-Pressure ECU (bin/ecu …-sim-1.1.0) — twin OTA target" \
-  automotive-tire-pressure-ecu-fw-demo
+  seed_one "virtual-tire-pressure-ecu-${arch}" sim-1.1.0 \
+    "${SEED_DIR}/${arch}/virtual-tire-pressure-ecu-sim-1.1.0" \
+    "Update candidate Virtual Tire-Pressure ECU ${arch} (bin/ecu …-sim-1.1.0) — twin OTA target" \
+    automotive-tire-pressure-ecu-fw-demo
+done
 
 exec node server.js

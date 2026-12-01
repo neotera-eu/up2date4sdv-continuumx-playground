@@ -1,0 +1,26 @@
+# Playground defaults for Interface I-4 (plain HTTP).
+# Optional compose profile only — not required by the core stack.
+kubeconfig: /var/cx-join/kubeconfig
+master: ""
+sources:
+  nodes:
+    enabled: true
+    annotationKeys: []
+  devices:
+    enabled: true
+    annotationKeys: []
+minPublishInterval: 0s
+transport:
+  type: httpsse
+  httpsse:
+    address: ":8443"
+    heartbeatInterval: 15s
+    bufferSize: 256
+    writeTimeout: 30s
+query:
+  enabled: true
+security:
+  insecureDev: true
+access:
+  consumers: []
+healthAddress: ":8080"

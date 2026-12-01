@@ -138,7 +138,10 @@ export default function Page() {
       <p className="lede">
         Sole firmware source for the playground edge. Seeds thermal and
         tire-pressure ECU binaries at <code>sim-1.0.0</code> and{" "}
-        <code>sim-1.1.0</code> from <code>bin/ecu/linux-amd64/</code>. Edge
+        <code>sim-1.1.0</code> for both <code>amd64</code> and{" "}
+        <code>arm64</code> (<code>…-amd64</code> / <code>…-arm64</code> names)
+        from <code>bin/ecu/linux-amd64/</code> and{" "}
+        <code>bin/ecu/linux-arm64/</code>. Edge
         downloads by <code>name</code> + <code>version</code>.
       </p>
 

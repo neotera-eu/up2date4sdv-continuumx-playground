@@ -20,6 +20,7 @@ cloud_ctr=$(svc_status continuumx-playground_cloud_1)
 edge_ctr=$(svc_status continuumx-playground_edge_1)
 demo_ctr=$(svc_status continuumx-playground_servicebus-demo_1)
 fw_ctr=$(svc_status continuumx-playground_firmware-catalog_1)
+dtp_ctr=$(svc_status continuumx-playground_dtpublisher_1)
 
 # Ready = service is usable (not only that the container process is up).
 mqtt_ready=no
@@ -27,6 +28,7 @@ cloud_ready=no
 edge_ready=no
 demo_ready=no
 fw_ready=no
+dtp_ready=no
 mapper_ready=no
 thermal_ready=no
 tire_ready=no
@@ -49,6 +51,8 @@ curl -sfS --max-time 2 "http://${HOST}:3000/api/health" >/dev/null 2>&1 \
   && demo_ready=yes || true
 curl -sfS --max-time 2 "http://${HOST}:3100/api/health" >/dev/null 2>&1 \
   && fw_ready=yes || true
+curl -sfS --max-time 2 "http://${HOST}:18080/readyz" >/dev/null 2>&1 \
+  && dtp_ready=yes || true
 podman exec continuumx-playground_edge_1 \
   systemctl is-active --quiet continuumx-virtual-ethernet-mapper 2>/dev/null \
   && mapper_ready=yes || true
@@ -77,6 +81,7 @@ cat <<EOF
     edge             : container=${edge_ctr}  ready=${edge_ready}
     servicebus-demo  : container=${demo_ctr}  ready=${demo_ready}
     firmware-catalog : container=${fw_ctr}  ready=${fw_ready}
+    dtpublisher      : container=${dtp_ctr}  ready=${dtp_ready}  (optional profile)
     thermal-ecu      : continuumx-virtual-thermal-ecu  ready=${thermal_ready}
     tire-ecu         : continuumx-virtual-tire-ecu  ready=${tire_ready}
     mapper           : continuumx-virtual-ethernet-mapper  ready=${mapper_ready}
@@ -127,17 +132,22 @@ cat <<EOF
       | jq -r '.status.twins[]? | select(.propertyName=="firmwareVersion") |
           "observedDesired=\\(.observedDesired.value) reported=\\(.reported.value)"'
 
-  Firmware source: catalog only (bin/ecu published at :3100).
+  Firmware source: catalog only (bin/ecu amd64+arm64 published at :3100).
   Boot downloads sim-1.0.0; twin OTA downloads sim-1.1.0. No baked edge candidates.
+  Package names are arch-qualified (…-amd64 / …-arm64); the edge picks its arch.
   Patch desired firmware to sim-1.1.0 (index 10 = firmwareVersion):
     kubectl patch device automotive-thermal-ecu-fw-001 -n default --type=json \\
       -p='[{"op":"test","path":"/spec/properties/10/name","value":"firmwareVersion"},
            {"op":"replace","path":"/spec/properties/10/desired/value","value":"sim-1.1.0"}]'
   Catalog packages:
-    http://${HOST}:3100/api/download?name=virtual-thermal-ecu&version=sim-1.0.0
-    http://${HOST}:3100/api/download?name=virtual-thermal-ecu&version=sim-1.1.0
-    http://${HOST}:3100/api/download?name=virtual-tire-pressure-ecu&version=sim-1.0.0
-    http://${HOST}:3100/api/download?name=virtual-tire-pressure-ecu&version=sim-1.1.0
+    http://${HOST}:3100/api/download?name=virtual-thermal-ecu-amd64&version=sim-1.0.0
+    http://${HOST}:3100/api/download?name=virtual-thermal-ecu-amd64&version=sim-1.1.0
+    http://${HOST}:3100/api/download?name=virtual-thermal-ecu-arm64&version=sim-1.0.0
+    http://${HOST}:3100/api/download?name=virtual-thermal-ecu-arm64&version=sim-1.1.0
+    http://${HOST}:3100/api/download?name=virtual-tire-pressure-ecu-amd64&version=sim-1.0.0
+    http://${HOST}:3100/api/download?name=virtual-tire-pressure-ecu-amd64&version=sim-1.1.0
+    http://${HOST}:3100/api/download?name=virtual-tire-pressure-ecu-arm64&version=sim-1.0.0
+    http://${HOST}:3100/api/download?name=virtual-tire-pressure-ecu-arm64&version=sim-1.1.0
 
   Patch desired coolant target to 63.0 (index 14):
     kubectl patch device automotive-thermal-ecu-fw-001 -n default --type=json \\
@@ -194,6 +204,24 @@ cat <<EOF
   CloudHub (cert)     ${HOST}:10002
   CloudCore Router    ${HOST}:9443
   NodePort demo       ${HOST}:30080
+
+------------------------------------------------------------
+  Optional: dtpublisher (I-4 / CID 93)
+------------------------------------------------------------
+  Not started by default. Enable after the core stack is up:
+    make build dtpublisher
+    make run dtpublisher
+
+  I-4 (plain HTTP, --insecure-dev)  http://${HOST}:8443
+  Health / ready                    http://${HOST}:18080/healthz
+                                    http://${HOST}:18080/readyz
+
+  Watch device twins:
+    podman exec -it continuumx-playground_dtpublisher_1 \\
+      dtpublisher ctl --server http://127.0.0.1:8443 watch devices/
+  List nodes (query enabled in playground):
+    podman exec continuumx-playground_dtpublisher_1 \\
+      dtpublisher ctl --server http://127.0.0.1:8443 list nodes
 
 ------------------------------------------------------------
   Make helpers

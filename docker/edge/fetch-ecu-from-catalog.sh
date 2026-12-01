@@ -2,14 +2,18 @@
 # Download one Virtual ECU binary from firmware-catalog and stage it.
 # Catalog is the only firmware source. Nothing is baked into the edge image.
 #
-# Usage: fetch-ecu-from-catalog.sh <catalog-name> <version> [--install-active]
+# Usage: fetch-ecu-from-catalog.sh <catalog-base-name> <version> [--install-active]
 #
-# catalog-name:
+# catalog-base-name (arch suffix is added automatically):
 #   virtual-thermal-ecu
 #   virtual-tire-pressure-ecu
 #
+# Catalog package names are <base>-amd64 or <base>-arm64.
+# Staged candidate path stays <base>-<version> for the local activators.
+#
 # Env:
 #   FIRMWARE_CATALOG_URL   default http://firmware-catalog:3100
+#   FIRMWARE_ARCH          amd64|arm64 (default: detect from uname -m)
 #   FIRMWARE_FETCH_TIMEOUT default 30
 #   FIRMWARE_FETCH_RETRIES default 60
 
@@ -24,7 +28,15 @@ case "$VERSION" in
   sim-1.0.0|sim-1.1.0) ;;
   *) echo "Unsupported firmware version: $VERSION" >&2; exit 2 ;;
 esac
+
+# Accept either base name or already-qualified <base>-amd64|arm64.
+BASE_NAME="$NAME"
 case "$NAME" in
+  *-amd64) BASE_NAME="${NAME%-amd64}" ;;
+  *-arm64) BASE_NAME="${NAME%-arm64}" ;;
+esac
+
+case "$BASE_NAME" in
   virtual-thermal-ecu)
     ACTIVE=/opt/continuumx/virtual-thermal-ecu/virtual-thermal-ecu
     ;;
@@ -45,13 +57,32 @@ if [[ -f /etc/continuumx/firmware-catalog.env ]]; then
   set +a
 fi
 
+detect_arch() {
+  case "${FIRMWARE_ARCH:-$(uname -m)}" in
+    x86_64|amd64) printf '%s\n' amd64 ;;
+    aarch64|arm64) printf '%s\n' arm64 ;;
+    *)
+      echo "Unsupported firmware arch: ${FIRMWARE_ARCH:-$(uname -m)}" >&2
+      exit 1
+      ;;
+  esac
+}
+
+ARCH="$(detect_arch)"
+case "$NAME" in
+  *-amd64) CATALOG_NAME="$NAME"; ARCH=amd64 ;;
+  *-arm64) CATALOG_NAME="$NAME"; ARCH=arm64 ;;
+  *) CATALOG_NAME="${BASE_NAME}-${ARCH}" ;;
+esac
+
 CANDIDATES=/opt/continuumx/firmware-candidates
 CATALOG_URL="${FIRMWARE_CATALOG_URL:-http://firmware-catalog:3100}"
 TIMEOUT="${FIRMWARE_FETCH_TIMEOUT:-30}"
 RETRIES="${FIRMWARE_FETCH_RETRIES:-60}"
-SOURCE="${CANDIDATES}/${NAME}-${VERSION}"
+# Local activators expect <base>-<version> (no arch in the filename).
+SOURCE="${CANDIDATES}/${BASE_NAME}-${VERSION}"
 BASE="${CATALOG_URL%/}"
-URL="${BASE}/api/download?name=${NAME}&version=${VERSION}"
+URL="${BASE}/api/download?name=${CATALOG_NAME}&version=${VERSION}"
 
 mkdir -p "$CANDIDATES" "$(dirname "$ACTIVE")" /var/log
 
@@ -69,12 +100,12 @@ done
   exit 1
 }
 
-echo "fetching firmware ${NAME}@${VERSION} from ${URL}"
+echo "fetching firmware ${CATALOG_NAME}@${VERSION} (arch=${ARCH}) from ${URL}"
 tmp="$(mktemp "${CANDIDATES}/.download.XXXXXX")"
 hdr="$(mktemp "${CANDIDATES}/.headers.XXXXXX")"
 if ! curl -fsSL --max-time "$TIMEOUT" -D "$hdr" -o "$tmp" "$URL"; then
   rm -f "$tmp" "$hdr"
-  echo "error: catalog download failed for ${NAME}@${VERSION}" >&2
+  echo "error: catalog download failed for ${CATALOG_NAME}@${VERSION}" >&2
   exit 1
 fi
 
@@ -95,7 +126,7 @@ hdr_sha="$(awk 'BEGIN{IGNORECASE=1} tolower($1)=="x-firmware-sha256:"{gsub(/\r/,
 meta_sha=""
 if meta_json="$(curl -fsS --max-time 5 "${BASE}/api/firmwares" 2>/dev/null)"; then
   meta_sha="$(printf '%s' "$meta_json" | tr -d ' \n\t' | tr '{' '\n' \
-    | grep -F "\"name\":\"${NAME}\"" \
+    | grep -F "\"name\":\"${CATALOG_NAME}\"" \
     | grep -F "\"version\":\"${VERSION}\"" \
     | head -n1 \
     | sed -n 's/.*"sha256":"\([a-fA-F0-9]\{64\}\)".*/\1/p')"
@@ -103,24 +134,24 @@ fi
 expected_sha="${hdr_sha:-$meta_sha}"
 if [[ -z "$expected_sha" ]]; then
   rm -f "$tmp" "$hdr"
-  echo "error: catalog did not publish sha256 for ${NAME}@${VERSION}" >&2
+  echo "error: catalog did not publish sha256 for ${CATALOG_NAME}@${VERSION}" >&2
   exit 1
 fi
 if [[ -n "$hdr_sha" && -n "$meta_sha" && "$hdr_sha" != "$meta_sha" ]]; then
   rm -f "$tmp" "$hdr"
-  echo "error: catalog header/list sha disagree for ${NAME}@${VERSION}" >&2
+  echo "error: catalog header/list sha disagree for ${CATALOG_NAME}@${VERSION}" >&2
   exit 1
 fi
 if [[ "$file_sha" != "$expected_sha" ]]; then
   rm -f "$tmp" "$hdr"
-  echo "error: sha256 mismatch for ${NAME}@${VERSION} file=${file_sha} catalog=${expected_sha}" >&2
+  echo "error: sha256 mismatch for ${CATALOG_NAME}@${VERSION} file=${file_sha} catalog=${expected_sha}" >&2
   exit 1
 fi
 rm -f "$hdr"
 
 mv -f "$tmp" "$SOURCE"
 echo "staged candidate ${SOURCE} sha256=${file_sha}"
-echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) fetched ${NAME}@${VERSION} from ${URL} sha256=${file_sha}" \
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) fetched ${CATALOG_NAME}@${VERSION} from ${URL} sha256=${file_sha}" \
   >>/var/log/continuumx-catalog-fetch.log
 
 if [[ "$INSTALL_ACTIVE" == 1 ]]; then

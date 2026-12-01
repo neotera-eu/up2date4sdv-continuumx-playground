@@ -117,12 +117,22 @@ wait_ready() {
   done
 }
 
+edge_firmware_arch() {
+  case "$(podman exec "$EDGE" uname -m 2>/dev/null || true)" in
+    aarch64|arm64) printf '%s\n' arm64 ;;
+    *) printf '%s\n' amd64 ;;
+  esac
+}
+
 assert_catalog_seeded() {
-  local catalog_ok=0 catalog_json
+  local catalog_ok=0 catalog_json arch
+  arch="$(edge_firmware_arch)"
   for a in $(seq 1 30); do
     catalog_json="$(curl -fsS --max-time 5 http://127.0.0.1:3100/api/firmwares 2>/dev/null || true)"
-    if echo "$catalog_json" | grep -q 'virtual-thermal-ecu' \
-       && echo "$catalog_json" | grep -q 'virtual-tire-pressure-ecu' \
+    if echo "$catalog_json" | grep -q "virtual-thermal-ecu-amd64" \
+       && echo "$catalog_json" | grep -q "virtual-thermal-ecu-arm64" \
+       && echo "$catalog_json" | grep -q "virtual-tire-pressure-ecu-amd64" \
+       && echo "$catalog_json" | grep -q "virtual-tire-pressure-ecu-arm64" \
        && echo "$catalog_json" | grep -q 'sim-1.0.0' \
        && echo "$catalog_json" | grep -q 'sim-1.1.0'; then
       catalog_ok=1
@@ -131,15 +141,15 @@ assert_catalog_seeded() {
     sleep 2
   done
   [[ "$catalog_ok" == 1 ]] || {
-    log "FAIL: firmware-catalog missing thermal and tire sim-1.0.0 / sim-1.1.0"
+    log "FAIL: firmware-catalog missing amd64+arm64 thermal/tire sim-1.0.0 / sim-1.1.0"
     echo "$catalog_json" | head -c 800 || true
     return 1
   }
   podman exec "$EDGE" curl -fsS --max-time 5 \
-    "http://firmware-catalog:3100/api/download?name=virtual-tire-pressure-ecu&version=sim-1.1.0" \
+    "http://firmware-catalog:3100/api/download?name=virtual-tire-pressure-ecu-${arch}&version=sim-1.1.0" \
     -o /dev/null \
-    || { log "FAIL: edge cannot download tire sim-1.1.0 from firmware-catalog"; return 1; }
-  log "catalog seeded with both ECUs; edge can download"
+    || { log "FAIL: edge cannot download tire sim-1.1.0 (${arch}) from firmware-catalog"; return 1; }
+  log "catalog seeded with amd64+arm64 ECUs; edge can download ${arch}"
 }
 
 # CloudCore patch → catalog download → one ECU only.
@@ -185,8 +195,10 @@ cloud_initiated_firmware_ota() {
   stamp_after="$(podman exec "$EDGE" sh -c 'wc -l < /var/log/continuumx-catalog-fetch.log 2>/dev/null || echo 0')"
   stamp_after="${stamp_after//[^0-9]/}"
   stamp_after="${stamp_after:-0}"
-  if ! podman exec "$EDGE" grep -q "fetched ${name}@${target}" /var/log/continuumx-catalog-fetch.log; then
-    log "FAIL: missing catalog fetch stamp for ${name}@${target}"
+  local arch
+  arch="$(edge_firmware_arch)"
+  if ! podman exec "$EDGE" grep -q "fetched ${name}-${arch}@${target}" /var/log/continuumx-catalog-fetch.log; then
+    log "FAIL: missing catalog fetch stamp for ${name}-${arch}@${target}"
     return 1
   fi
   [[ "$stamp_after" -gt "$stamp_before" ]] || {
@@ -255,33 +267,37 @@ verify_e2e() {
   log "health thermal=${thermal_ver} tire=${tire_ver}"
   [[ "$thermal_ver" == "sim-1.0.0" && "$tire_ver" == "sim-1.0.0" ]] \
     || { log "FAIL: expected both ECUs at sim-1.0.0"; return 1; }
-  podman exec "$EDGE" grep -q 'fetched virtual-thermal-ecu@sim-1.0.0' /var/log/continuumx-catalog-fetch.log \
-    && podman exec "$EDGE" grep -q 'fetched virtual-tire-pressure-ecu@sim-1.0.0' /var/log/continuumx-catalog-fetch.log \
+  local arch
+  arch="$(edge_firmware_arch)"
+  podman exec "$EDGE" grep -q "fetched virtual-thermal-ecu-${arch}@sim-1.0.0" /var/log/continuumx-catalog-fetch.log \
+    && podman exec "$EDGE" grep -q "fetched virtual-tire-pressure-ecu-${arch}@sim-1.0.0" /var/log/continuumx-catalog-fetch.log \
     || { log "FAIL: boot firmware was not fetched from the catalog"; return 1; }
 
-  # SHA-256 of every staged candidate must equal the catalog record.
+  # SHA-256 of every staged candidate must equal the arch-qualified catalog record.
   local sha_out
   sha_out="$(podman exec "$EDGE" bash -c '
     set -euo pipefail
+    case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; *) arch=amd64 ;; esac
     catalog=$(curl -fsS http://firmware-catalog:3100/api/firmwares)
     matches=0
     for path in /opt/continuumx/firmware-candidates/*; do
       [[ -f "$path" ]] || continue
       sum=$(sha256sum "$path" | awk "{print \$1}")
       base=$(basename "$path")
-      # candidates are named <catalog-name>-sim-X.Y.Z
+      # candidates are named <base>-sim-X.Y.Z; catalog name is <base>-<arch>
       name=${base%-sim-*}
       ver="sim-${base##*-sim-}"
+      cat_name="${name}-${arch}"
       cat_sum=$(printf "%s" "$catalog" | tr -d " \n\t" | tr "{" "\n" \
-        | grep -F "\"name\":\"${name}\"" \
+        | grep -F "\"name\":\"${cat_name}\"" \
         | grep -F "\"version\":\"${ver}\"" \
         | head -n1 \
         | sed -n "s/.*\"sha256\":\"\\([a-fA-F0-9]\\{64\\}\)\".*/\\1/p")
       if [[ "$sum" == "$cat_sum" && -n "$cat_sum" ]]; then
-        echo "MATCH ${name}@${ver}"
+        echo "MATCH ${cat_name}@${ver}"
         matches=$((matches+1))
       else
-        echo "MISMATCH ${name}@${ver} edge=${sum} catalog=${cat_sum}"
+        echo "MISMATCH ${cat_name}@${ver} edge=${sum} catalog=${cat_sum}"
         exit 1
       fi
     done

@@ -159,6 +159,34 @@ services:
       retries: 10
       start_period: 25s
 
+  # Optional I-4 publisher (CID 93). Not started by default.
+  # Enable with: make build dtpublisher && make run dtpublisher
+  # or: COMPOSE_PROFILES=dtpublisher podman compose up -d dtpublisher
+  dtpublisher:
+    profiles: ["dtpublisher"]
+    build:
+      context: ./dtpublisher
+      dockerfile: Dockerfile
+    image: continuumx-playground-dtpublisher:1.23
+    hostname: dtpublisher
+    restart: unless-stopped
+    # Shared cx-join volume is written by the privileged cloud container; without
+    # this, SELinux blocks the non-root publisher from reading kubeconfig.
+    security_opt:
+      - label=disable
+    networks:
+      - cxnet
+    ports:
+      - "8443:8443"
+      - "18080:8080"
+    depends_on:
+      cloud:
+        condition: service_healthy
+    environment:
+      KUBECONFIG: /var/cx-join/kubeconfig
+    volumes:
+      - cx-join:/var/cx-join:ro
+
 networks:
   cxnet:
     driver: bridge

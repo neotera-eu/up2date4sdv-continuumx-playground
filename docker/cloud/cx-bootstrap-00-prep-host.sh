@@ -6,6 +6,8 @@
 # rootless Podman/Docker.
 
 mkdir -p /var/lib/cx-playground /var/cx-join /root/.kube
+# World-traversable so optional out-of-cluster consumers (dtpublisher) can read join files.
+chmod 755 /var/cx-join
 
 # Best-effort only; host-prep.sh is the real loader.
 modprobe overlay 2>/dev/null || true

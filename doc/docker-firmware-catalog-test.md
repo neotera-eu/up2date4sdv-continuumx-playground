@@ -7,7 +7,7 @@ CLOUD=continuumx-playground_cloud_1
 EDGE=continuumx-playground_edge_1
 ```
 
-Pass means the SHA-256 published by the catalog equals the file the edge staged, and the fetch log names that catalog URL.
+Pass means the SHA-256 published by the catalog equals the file the edge staged, and the fetch log names that catalog URL. On download, `fetch-ecu-from-catalog.sh` already refuses to stage a binary whose digest does not match `X-Firmware-Sha256` / `/api/firmwares`.
 
 ## 1. Catalog is the publisher
 
@@ -17,22 +17,24 @@ curl -fsS http://127.0.0.1:3100/api/firmwares | jq -r \
   '.items[] | "\(.name)@\(.version) \(.sha256) \(.size)"'
 ```
 
-Pass: four rows.
+Pass: eight rows (both arches).
 
 | Name | Versions |
 |---|---|
-| `virtual-thermal-ecu` | `sim-1.0.0`, `sim-1.1.0` |
-| `virtual-tire-pressure-ecu` | `sim-1.0.0`, `sim-1.1.0` |
+| `virtual-thermal-ecu-amd64` | `sim-1.0.0`, `sim-1.1.0` |
+| `virtual-thermal-ecu-arm64` | `sim-1.0.0`, `sim-1.1.0` |
+| `virtual-tire-pressure-ecu-amd64` | `sim-1.0.0`, `sim-1.1.0` |
+| `virtual-tire-pressure-ecu-arm64` | `sim-1.0.0`, `sim-1.1.0` |
 
 The UI is http://127.0.0.1:3100. A direct download is:
 
 ```bash
 curl -fsS -o /tmp/thermal-sim-1.1.0.bin \
-  'http://127.0.0.1:3100/api/download?name=virtual-thermal-ecu&version=sim-1.1.0'
+  'http://127.0.0.1:3100/api/download?name=virtual-thermal-ecu-amd64&version=sim-1.1.0'
 sha256sum /tmp/thermal-sim-1.1.0.bin
 ```
 
-That digest must equal the `virtual-thermal-ecu@sim-1.1.0` value from the list above.
+That digest must equal the `virtual-thermal-ecu-amd64@sim-1.1.0` value from the list above.
 
 ## 2. Boot copies came from the catalog
 
@@ -42,34 +44,40 @@ On a fresh start the edge log records both baselines before either ECU is health
 podman exec "$EDGE" cat /var/log/continuumx-catalog-fetch.log
 ```
 
-Pass: one line for each of these URLs (later updates append more lines):
+Pass: one line for each of these URLs on an amd64 edge (later updates append more lines; arm64 edges use `…-arm64`):
 
 ```text
-http://firmware-catalog:3100/api/download?name=virtual-thermal-ecu&version=sim-1.0.0
-http://firmware-catalog:3100/api/download?name=virtual-tire-pressure-ecu&version=sim-1.0.0
+http://firmware-catalog:3100/api/download?name=virtual-thermal-ecu-amd64&version=sim-1.0.0
+http://firmware-catalog:3100/api/download?name=virtual-tire-pressure-ecu-amd64&version=sim-1.0.0
 ```
 
-Compare every staged file with the catalog record:
+Compare every staged file with the arch-qualified catalog record:
 
 ```bash
-podman exec "$EDGE" bash -c 'sha256sum /opt/continuumx/firmware-candidates/*' \
-  | while read -r sum path; do
-      base=$(basename "$path")
-      name=${base%-sim-*}
-      ver=${base##*-ecu-}
-      cat_sum=$(curl -fsS http://127.0.0.1:3100/api/firmwares | jq -r \
-        --arg n "$name" --arg v "$ver" \
-        '.items[] | select(.name==$n and .version==$v) | .sha256')
-      if [[ "$sum" == "$cat_sum" ]]; then
-        echo "MATCH $name@$ver"
-      else
-        echo "MISMATCH $name@$ver edge=$sum catalog=$cat_sum"
-        exit 1
-      fi
-    done
+podman exec "$EDGE" bash -c '
+  set -euo pipefail
+  case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; *) arch=amd64 ;; esac
+  catalog=$(curl -fsS http://firmware-catalog:3100/api/firmwares)
+  for path in /opt/continuumx/firmware-candidates/*; do
+    [[ -f "$path" ]] || continue
+    sum=$(sha256sum "$path" | awk "{print \$1}")
+    base=$(basename "$path")
+    name=${base%-sim-*}
+    ver="sim-${base##*-sim-}"
+    cat_name="${name}-${arch}"
+    cat_sum=$(printf "%s" "$catalog" | jq -r --arg n "$cat_name" --arg v "$ver" \
+      ".items[] | select(.name==\$n and .version==\$v) | .sha256")
+    if [[ "$sum" == "$cat_sum" && -n "$cat_sum" ]]; then
+      echo "MATCH $cat_name@$ver"
+    else
+      echo "MISMATCH $cat_name@$ver edge=$sum catalog=$cat_sum"
+      exit 1
+    fi
+  done
+'
 ```
 
-Pass: four `MATCH` lines. The running thermal and tire binaries are those same downloads:
+Pass: two `MATCH` lines for the edge arch. The running thermal and tire binaries are those same downloads:
 
 ```bash
 podman exec "$EDGE" sha256sum \
